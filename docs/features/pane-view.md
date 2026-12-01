@@ -349,8 +349,9 @@ list marked it (`?` `!` `z` `v`, `zz` for a pane parked for
 name as the list showed it (in the phone's italic face while the pane is
 parked, on the MIDP 2.0 build), with `read-only` at the row's right end
 on a pane the token cannot write when it fits (MIDP 2.0); the bottom one
-with the rows on screen out of the rows the app holds (`7-12/40`) and,
-when it fits next to that, the key hints. The mark is the list's: it
+with the rows on screen out of the rows the app holds, then the grid the
+screen gave (`7-12/40 35x14`, the MIDP 2.0 build only) and, when it fits
+next to that, the key hints. The mark is the list's: it
 changes with the next listing, and *Later* and *Wake* move it. `#` again removes them. While a request is out a small wait
 bar runs in the top right corner, overlay or not (a turning ring in the
 ink on the 2.0 build).
@@ -374,6 +375,23 @@ way.
 Wrapping on the phone is what lets a lens see a whole row: a rule of eighty
 `─`, or a status line pushed to the right edge, is not recognisable once
 the hub has cut it into pieces of sixteen.
+
+### The grid belongs to the screen
+
+Nothing in the app is written for a screen size. The view takes its width
+and height from the first full paint and works out the grid from the font
+it was given, so a screen the app has never seen needs no code: 96x65
+gives about 16 by 8, the emulator's default screen 35 by 14, and the
+800x352 inner screen of a Nokia E90 Communicator 160 by 29 there, where a
+pane is read at terminal width rather than through a peephole.
+
+The grid is worth asking for, because only the handset knows it: its
+monospace face is not the emulator's. The MIDP 2.0 build says it twice,
+once where each reader can see it. In the foot of the overlay, after the
+scroll position, for a phone with no console; and in the trace, as
+`Grid: 160x29 in 800x352`, for a test. The MIDP 1.0 build says it in
+neither: 96x65 has no room for the words, the 30 KiB cap no room for the
+bytes, and that build has only ever had the one screen.
 
 ```mermaid
 flowchart TD

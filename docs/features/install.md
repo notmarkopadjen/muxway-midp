@@ -33,6 +33,20 @@ long ago), so the phone asks before it uses the network, and the MIDP
 time Image is used (see [images](images.md)). On Series 40 set
 the app's network access to "Ask first time" to be asked once per start.
 
+On S60 the phone also asks *which* connection, every time, until one is
+chosen for the app: Application manager, the app, Access point. A pane
+that refreshes on a timer asks often, so pin it.
+
+A phone that reaches the hub through a telephone's hotspot needs two
+settings that are not on the phone at all. The hotspot must offer 2.4 GHz
+with WPA2: these phones are 802.11 b/g and have no WPA3, so a hotspot left
+on 5 GHz is not merely slow, it is invisible to them (on an iPhone that
+setting is Personal Hotspot, Maximize Compatibility). And the phone's own
+wireless LAN power saving is best off: when the link drops, the hotspot is
+left with nothing connected and shuts down, and nothing on the phone can
+wake it again. A hotspot is not a trusted network either, and does not
+remove the relay: see [the relay page](relay.md).
+
 ## Updating
 
 Installing a newer JAD replaces the app and keeps its settings.
