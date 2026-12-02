@@ -49,6 +49,10 @@ final class Ui {
     // called for, and the tests give the screen a moment after dismissing one.
     static final boolean ALERT_SERIAL = false;
 
+    // The measured grid in the overlay's foot and the trace: 96x65 has neither the room to show it
+    // nor the bytes to carry it, and one screen is the only screen this build has ever had.
+    static final boolean GRID = false;
+
     private Ui() {
     }
 }

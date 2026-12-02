@@ -83,6 +83,24 @@ fetches the microemulator once into `lib/` (verified by SHA-256), and runs
 (MIDP 2.0 on the emulator's default screen). `scripts/e2e.sh S04 F08` runs
 chosen tests.
 
+A build and a screen are two different things, and a test says so: a
+profile is either a build, `"midp2"`, or a build on another screen,
+`("midp2", "e90")`. The second runs the same `muxway.jar` on
+`tests/device/e90`, an 800x352 display, the inner screen of a Nokia E90
+Communicator, where a pane is read at terminal width. Only the tests that
+have something to say about the screen ask for it; the rest would spend the
+time twice over for nothing. A test that asserts a geometry reads
+`phone.device`, never the profile, because the grid belongs to the screen
+and not to the build.
+
+That device's skin is no artwork, only the screen's box and one box per
+button, and `tools/draw.py` generates it beside the descriptor. The font
+table is the same as the other devices', so a grid measured on one can be
+compared with a grid measured on another. What the table cannot do is
+predict a real phone: the emulator's monospace face is the host JVM's, not
+the handset's, so the suite proves that the app takes the screen it is
+given, and the phone itself says how many columns that is.
+
 | Suite | Where | What |
 |---|---|---|
 | build check | shell | `scripts/check-midp1.sh`: every Java ME member the MIDP 1.0 JAR references exists in MIDP 1.0, and the JAR is under 30 KiB; the result goes to `build-check.txt` |
@@ -118,7 +136,8 @@ flowchart LR
 
 The run directory holds `logs/<test>/` with `hub.log`, `agent.log`,
 `relay.log` and `emulator-<build>.log` per test, `screens/<test>/<build>/`
-with a screenshot per step, `build-check.txt`, `environment.txt`, and the
+with a screenshot per step (a run on another screen is `<build>@<device>`,
+so the two do not land on each other), `build-check.txt`, `environment.txt`, and the
 log search as the last test (`S99`) in `results.xml`.
 
 ### The suite's contract

@@ -547,13 +547,27 @@ def set_column(data, index, value):
 # --- the phone ---------------------------------------------------------------------
 
 # Where the emulator's skin buttons are, in window coordinates, and where to
-# click to give a text box focus, per device. The keypad is the same on both.
+# click to give a text box focus, per device. The two small phones share a skin and so a keypad;
+# the wide one has its own.
 KEYPAD = {"k1": (45, 363), "k2": (116, 363), "k3": (183, 363), "k5": (116, 399), "k7": (45, 432), "k8": (114, 432), "k9": (183, 432),
           "k0": (114, 467), "star": (45, 464), "pound": (183, 463)}
+# The wide device's skin is generated (tools/draw.py) and its boxes are laid out
+# differently; its window coordinates are the skin's own plus the 21 rows of the
+# emulator's menu bar above it.
+WIDE_KEYPAD = {"k1": (290, 538), "k2": (410, 538), "k3": (530, 538), "k5": (410, 576), "k7": (290, 614),
+               "k8": (410, 614), "k9": (530, 614), "k0": (410, 652), "star": (290, 652), "pound": (530, 652)}
 SKINS = {
     "default": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (110, 150), **KEYPAD},
     "n96x65": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (88, 95), **KEYPAD},
+    "e90": {"left": (100, 453), "right": (720, 453), "select": (410, 473), "text": (200, 78), **WIDE_KEYPAD},
 }
+# How much of the root window a screenshot keeps, per device: the whole phone and no more.
+CROPS = {"default": "226x300+0+0", "n96x65": "226x300+0+0", "e90": "820x696+0+0"}
+# What each screen gives a terminal: the most characters a drawn row may take, and the rows that
+# must fit. The grid belongs to the screen, not to the build, so a test that checks one reads
+# phone.device. The bounds are wide on purpose: the emulator's monospace face is the host JVM's,
+# and the handset's is its own.
+GRID = {"default": (40, 10, 24), "n96x65": (20, 5, 7), "e90": (176, 24, 36)}
 # The writable pane's left-key menu as the emulator orders it: by priority, then as added.
 # Wake takes Later's place while the pane is parked.
 # Mail is there on a host that holds mail (the test agent does), Commands on a shell or Claude pane,
@@ -572,7 +586,11 @@ class Phone:
         """home: a directory for the record store, so a second Phone with the same home is a reinstall.
         files: {name: bytes} to put in the phone's memory, which the emulator keeps under its home."""
         self.run, self.test, self.profile = run, test, profile
-        self.device = "n96x65" if profile == "midp1" else "default"
+        # The build picks the small phone; any other device is the run's, so that one build
+        # can be driven on a second screen without the tests knowing which (see run.py).
+        self.device = "n96x65" if profile == "midp1" else (run.device or "default")
+        # Logs and screenshots of the same build on a second device must not land on each other.
+        self.label = profile if self.device in ("default", "n96x65") else f"{profile}@{self.device}"
         # What the pane list's trace starts with: the 2.0 build heads the rows with the host's line.
         self.list = "Panes: " if profile == "midp1" else f"Panes: = {HOST} online|"
         self.lp = re.escape(self.list)
@@ -585,8 +603,8 @@ class Phone:
             f"MIDlet-Jar-URL: {name}.jar", f"MIDlet-Jar-URL: file://{self.dir}/{name}.jar")
         jad += "Muxway-Trace: 1\n" + "".join(f"{k}: {v}\n" for k, v in props.items())
         (self.dir / f"{name}.jad").write_text(jad)
-        self.out = run.logs(test) / f"emulator-{profile}.log"
-        self.shots = run.screens(test, profile)
+        self.out = run.logs(test) / f"emulator-{self.label}.log"
+        self.shots = run.screens(test, self.label)
         self.step = 0
         cmd = [JAVA, "-Djavax.accessibility.assistive_technologies=", "-cp", f"{EMULATOR}:{DEVICES}:{JSR135}:{JSR75}"]
         if files is not None:
@@ -660,9 +678,9 @@ class Phone:
     def shot(self, name):
         self.step += 1
         path = self.shots / f"{self.step:02d}-{name}.png"
-        subprocess.run(["import", "-window", "root", "-crop", "226x300+0+0", str(path)],
+        subprocess.run(["import", "-window", "root", "-crop", CROPS[self.device], str(path)],
                        env={**os.environ, "DISPLAY": self.run.display}, check=False)
-        self.run.add_shot(self.test, self.profile, path)
+        self.run.add_shot(self.test, self.label, path)
 
     def trace(self):
         try:

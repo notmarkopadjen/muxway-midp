@@ -48,6 +48,10 @@ final class Ui {
     // on screen and once it has gone, by a thread that watches it.
     static final boolean ALERT_SERIAL = true;
 
+    // The grid the screen gives: in the foot of the overlay, where a phone can be asked what it
+    // measured, and in the trace, where a test can. A wide screen is the reason it is worth saying.
+    static final boolean GRID = true;
+
     private Ui() {
     }
 }

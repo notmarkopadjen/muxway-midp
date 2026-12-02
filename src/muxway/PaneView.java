@@ -83,6 +83,15 @@ final class PaneView extends Canvas {
         return width > 0 && w > 0 ? Math.max(8, width / w) : 0;
     }
 
+    /**
+     * The grid as the view is using it: the width Settings fixed, or the columns measured when it
+     * is 0 and rows are wrapped by their pixels, and the rows that fit. Asked for by the overlay
+     * and the trace, so a screen nobody has seen says what it gives.
+     */
+    private String grid() {
+        return (cols > 0 ? cols : columns()) + "x" + rows();
+    }
+
     /** True once the first paint has measured the screen, and the font when rows are wrapped by pixels. */
     boolean ready() {
         return width > 0 && (cols > 0 || widths != null);
@@ -222,6 +231,9 @@ final class PaneView extends Canvas {
         }
         if (shapedCols != cols || shapedWidth != width || shapedWidths != widths) {
             shape();
+            if (Ui.GRID) {
+                Trace.show("Grid: " + grid() + " in " + width + "x" + height);
+            }
             trace();
         }
         int w = width, h = height, lh = font.getHeight(), n = rows();
@@ -261,7 +273,8 @@ final class PaneView extends Canvas {
             }
             int last = body.length - offset;
             int first = Math.max(0, last - bodyRows());
-            bar(g, y0 + (n - 1) * lh, (first + 1) + "-" + last + "/" + body.length,
+            bar(g, y0 + (n - 1) * lh, (first + 1) + "-" + last + "/" + body.length
+                    + (Ui.GRID ? " " + grid() : ""),
                 "1 2/8" + (Files.ANY ? " 3" : "") + " 5" + (Ui.MAIL ? " 7" : "") + (Ui.INBOX ? " 9" : "") + " 0 # *");
         }
         if (frame >= 0 && Ui.THEME) {

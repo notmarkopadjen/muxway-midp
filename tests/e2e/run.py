@@ -19,12 +19,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import harness  # noqa: E402
-from harness import HOST, PANES_MENU_PLUS, Core, Failure, Phone, Relay, check, wait_for  # noqa: E402
+from harness import GRID, HOST, PANES_MENU_PLUS, Core, Failure, Phone, Relay, check, wait_for  # noqa: E402
 
 TESTS = []
 
 
 def test(tid, title, kind, profiles=("midp1", "midp2")):
+    """profiles: a build, or (build, device) to run that same build on another screen."""
     def register(fn):
         TESTS.append({"id": tid, "title": title, "kind": kind, "profiles": profiles, "fn": fn})
         return fn
@@ -41,7 +42,11 @@ class Run:
         self.shots = {}
         self.cleanups = []
         self.display = f":{90 + os.getpid() % 900}"
-        self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", "800x600x24", "-nolisten", "tcp"],
+        # The device a test runs on, set by main() for the runs that ask for one; None is the default phone.
+        self.device = None
+        # Wide enough for the widest device's window (the e90 skin is 820x696), which the
+        # smaller phones do not notice: every screenshot is cropped and every click is window-relative.
+        self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1400x900x24", "-nolisten", "tcp"],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1)
 
@@ -193,7 +198,8 @@ def s04(run, name, profile):
     phone.shot("read-only-view")
 
 
-@test("S05", "Hostile server: 1 MiB answer, invalid UTF-8, control characters", "e2e-security")
+@test("S05", "Hostile server: 1 MiB answer, invalid UTF-8, control characters", "e2e-security",
+      profiles=("midp1", "midp2", ("midp2", "e90")))
 def s05(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile, mode="big")
     phone.expect(r"^Panes: ", "pane list")
@@ -232,7 +238,8 @@ def s08(run, name, profile):
     phone.shot("lied-to")
 
 
-@test("S09", "A relay that forges pane titles: the mark follows the mode column, long titles are cut", "e2e-security")
+@test("S09", "A relay that forges pane titles: the mark follows the mode column, long titles are cut", "e2e-security",
+      profiles=("midp1", "midp2", ("midp2", "e90")))
 def s09(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile, mode="lie-title")
     phone.expect(r"^Panes: ", "pane list")
@@ -293,7 +300,8 @@ def s07(run, name, profile):
 
 # --- features ----------------------------------------------------------------------
 
-@test("F07", "List, open, read: unwrapped rows asked for, wrapped to the whole screen", "e2e-ui")
+@test("F07", "List, open, read: unwrapped rows asked for, wrapped to the whole screen", "e2e-ui",
+      profiles=("midp1", "midp2", ("midp2", "e90")))
 def f07(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile)
     open_pane(phone)
@@ -301,12 +309,38 @@ def f07(run, name, profile):
     check(widths and widths[0] == 400, f"asked for width {widths[:1]}, expected 400 (rows as they are)")
     rows = phone.rows_after(0, "drawn")
     cols = max(len(r) for r in rows)
-    lo, hi, rlo, rhi = (12, 20, 5, 7) if profile == "midp1" else (25, 40, 10, 24)
-    check(rlo <= len(rows) <= rhi, f"{len(rows)} rows on screen, expected {rlo} to {rhi}")
-    check(cols <= hi, f"a row of {cols} characters, more than fit")
+    hi, rlo, rhi = GRID[phone.device]
+    check(rlo <= len(rows) <= rhi, f"{len(rows)} rows on {phone.device}, expected {rlo} to {rhi}")
+    check(cols <= hi, f"a row of {cols} characters on {phone.device}, more than fit")
     check(rows[-1].startswith("$"), f"the prompt is not on the last row: {rows[-1]!r}")
     phone.expect(r"^View " + HOST + r"/work/0\.0 writable", "writable view")
 
+
+@test("F53", "The grid is measured from the screen: the trace says it and the overlay's foot shows it",
+      "e2e-ui", profiles=("midp2", ("midp2", "e90")))
+def f53(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile)
+    open_pane(phone)
+    drawn = phone.rows_after(0, "drawn")
+    traced = [l for l in phone.trace() if l.startswith("Grid: ")]
+    check(traced, "the view measured no grid")
+    m = re.match(r"Grid: (\d+)x(\d+) in (\d+)x(\d+)$", traced[-1])
+    check(m, f"the grid is unreadable: {traced[-1]!r}")
+    cols, rows, w, h = (int(x) for x in m.groups())
+    hi, rlo, rhi = GRID[phone.device]
+    check(rlo <= rows <= rhi, f"{rows} rows measured on {phone.device}, expected {rlo} to {rhi}")
+    check(8 <= cols <= hi, f"{cols} columns measured on {phone.device}, expected 8 to {hi}")
+    check(rows == len(drawn), f"measured {rows} rows but drew {len(drawn)}")
+    check(max(len(r) for r in drawn) <= cols, f"a drawn row is wider than the {cols} columns measured")
+    # A handset has no console to read a trace from, so the foot of the overlay carries the same
+    # grid; the screenshot is what says it is there, since the foot is not traced.
+    phone.click("pound")
+    phone.expect(r"^Info on", "overlay")
+    time.sleep(1)
+    phone.shot("overlay-grid")
+    said = [l for l in phone.trace() if l.startswith("work/0.0: ")]
+    print(f"    grid on {phone.device}: {cols}x{rows} in {w}x{h}, "
+          f"{len(said[-1]) - 10 if said else 0} characters in the last pane read", flush=True)
 
 @test("F08", "Reply: text and Enter reach the pane", "e2e-ui")
 def f08(run, name, profile):
@@ -399,7 +433,10 @@ def f14(run, name, profile):
     # The small build asks for Latin-1, so the hub (here the relay) spells the prompt as >.
     box = [i for i, r in enumerate(rows) if r.startswith(("\u276f fix the typo", "> fix the typo"))]
     check(box and box[0] >= len(rows) - 2, f"input box not at the bottom: {rows}")
-    check(not any("\u2500" in r or "----" in r or "demo" in r for r in rows), f"a rule is shown: {rows}")
+    # The rule carries the session name, which is why it is looked for; the banner's path row
+    # carries it too and is not a rule, and a screen tall enough to hold the banner shows it.
+    check(not any("\u2500" in r or "----" in r or ("demo" in r and "/home/" not in r) for r in rows),
+          f"a rule is shown: {rows}")
     check(not any(c in r for r in rows for c in CHROME), f"chrome shown: {rows}")
     check(rows[box[0] - 1].strip(), f"blank row above the box: {rows}")
     time.sleep(1)
@@ -430,17 +467,18 @@ def f14(run, name, profile):
     phone.shot("info")
 
 
-@test("F15", "Keypad: 5 opens Reply, 0 opens Keys, 8 scrolls back, 1 refreshes", "e2e-ui")
+@test("F15", "Keypad: 5 opens Reply, 0 opens Keys, 8 scrolls back, 1 refreshes", "e2e-ui",
+      profiles=("midp1", "midp2", ("midp2", "e90")))
 def f15(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile)
     open_pane(phone)
     phone.click("k5")
     phone.expect(r"^Reply$", "reply by 5")
-    phone.type("seq 2 30")  # more rows than any screen, so there is something to scroll
+    phone.type("seq 2 60")  # more rows than any screen, so there is something to scroll
     phone.shot("reply-by-5")
     phone.click("right")  # Send
-    wait_for("seq output", lambda: "29\n30" in core.pane())
-    phone.expect(r"^work/0\.0: .*29\|30", "refreshed pane shows the output")
+    wait_for("seq output", lambda: "59\n60" in core.pane())
+    phone.expect(r"^work/0\.0: .*59\|60", "refreshed pane shows the output")
     phone.click("k0")
     phone.expect(r"^Keys$", "keys by 0")
     phone.shot("keys-by-0")
@@ -600,7 +638,8 @@ def f20(run, name, profile):
     phone.shot("titled")
 
 
-@test("F21", "Auto picks the Claude Code lens by the program: no rules needed, the empty box is hidden until *", "e2e-ui")
+@test("F21", "Auto picks the Claude Code lens by the program: no rules needed, the empty box is hidden until *", "e2e-ui",
+      profiles=("midp1", "midp2", ("midp2", "e90")))
 def f21(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile, mode="claude-empty", says_claude=True)
     phone.expect(r"^Panes: ", "pane list")
@@ -1007,7 +1046,7 @@ def f24(run, name, profile):
 
 
 @test("F26", "The inbox lists what waits, oldest first; a row without choices opens its pane", "e2e-ui",
-      profiles=("midp2",))
+      profiles=("midp2", ("midp2", "e90")))
 def f26(run, name, profile):
     def two(core):
         second_pane(core, HOST)
@@ -1348,7 +1387,7 @@ def s25(run, name, profile):
 
 
 @test("F35", "Messages: what panes said to panes, oldest first, by the list's names; 7 opens it; a typed row opens its pane, a mail row its mail",
-      "e2e-ui", profiles=("midp2",))
+      "e2e-ui", profiles=("midp2", ("midp2", "e90")))
 def f35(run, name, profile):
     def talk(core):
         second_pane(core)
@@ -1857,7 +1896,8 @@ def f47(run, name, profile):
     check("test-pane-2" not in shown, f"the dead pane still listed: {shown!r}")
 
 
-@test("F48", "While a pane view has nothing of its own it shows the warm-up (2.0) or a blank box (1.0), never another screen", "e2e-ui")
+@test("F48", "While a pane view has nothing of its own it shows the warm-up (2.0) or a blank box (1.0), never another screen", "e2e-ui",
+      profiles=("midp1", "midp2", ("midp2", "e90")))
 def f48(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile, mode="slow")
     phone.expect(r"^Panes: .*test-pane", "pane list")
@@ -2192,7 +2232,9 @@ def main():
         for t in TESTS:
             if only and t["id"] not in only:
                 continue
-            for profile in t["profiles"]:
+            for entry in t["profiles"]:
+                profile, run.device = entry if isinstance(entry, tuple) else (entry, None)
+                label = f"{profile}@{run.device}" if run.device else profile
                 name = f"{t['id']}_{t['fn'].__name__}"
                 start = time.time()
                 ok, message = True, ""
@@ -2213,8 +2255,8 @@ def main():
                             pass
                     run.cleanups.clear()
                 results.append({"id": t["id"], "test": name, "title": t["title"], "kind": t["kind"],
-                                "profile": profile, "ok": ok, "message": message, "seconds": time.time() - start})
-                print(f"{'PASS' if ok else 'FAIL'} {name} [{profile}] {message.splitlines()[0] if message else ''}",
+                                "profile": label, "ok": ok, "message": message, "seconds": time.time() - start})
+                print(f"{'PASS' if ok else 'FAIL'} {name} [{label}] {message.splitlines()[0] if message else ''}",
                       flush=True)
         secrets_in_logs(run, results)
     finally:
