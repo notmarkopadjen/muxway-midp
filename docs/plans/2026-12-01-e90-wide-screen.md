@@ -247,4 +247,36 @@ Deviations and measurements:
 
 ## Test run
 
-To be filled in when the suite finishes.
+The whole suite on all three profiles, at `16d676a` against core `491cb2b`,
+JDK 1.8.0_514, tmux 3.6, Linux x86_64:
+
+**292 tests, 0 failed** — 81 `midp2`, 45 `midp1`, 9 `midp2@e90`, the rest
+unit and build checks. Run `20261202-080208-16d676a`, recorded as issue
+[#68](https://github.com/notmarkopadjen/muxway-midp/issues/68).
+
+The wide slice, every one of it green:
+
+| Test | What it has to say about the screen |
+|---|---|
+| S05 | a hostile answer (1 MiB, bad UTF-8, control characters) is survived at any width |
+| S09 | a forged title is still cut, on a screen with room to show it whole |
+| F07 | rows are asked for unwrapped and wrapped to the screen that is there |
+| F53 | the grid is measured, not assumed: `160x29 in 800x352` |
+| F15 | the keypad still scrolls back, over sixty rows where twenty-nine fit |
+| F21 | the lens is picked by the program, not by the width |
+| F26 | the inbox lists what waits, oldest first, unchanged |
+| F35 | Messages reads the same, and a typed row still opens its pane |
+| F48 | an empty pane view shows the warm-up, never another screen's leftovers |
+
+F53 prints its measurement into the log, so the run says what the screen
+came to:
+
+```
+grid on e90: 160x29 in 800x352, 2 characters in the last pane read
+```
+
+Against `midp2` on the default screen the same test reads `35x14 in
+176x176`, and on `midp1` nothing at all: `Ui.GRID` is false there and
+ProGuard drops both the method and its callers. That is the proof the
+feature wanted — one source, three geometries, no geometry written down
+anywhere in it.
