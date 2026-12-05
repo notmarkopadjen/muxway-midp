@@ -314,11 +314,102 @@ cutting the columns).
 
 ## Review (after implementation)
 
-- [ ] Diff matches the plan, deviations explained here
-- [ ] Security rules (AGENTS.md section 2) hold
-- [ ] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
-- [ ] Docs and diagrams updated
+- [x] Diff matches the plan, deviations explained here
+- [x] Security rules (AGENTS.md section 2) hold
+- [x] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
+- [x] Docs and diagrams updated
+
+**The MIDP 1.0 build has none of the four.** Measured, as section 1
+said it would be:
+
+| | bytes |
+|---|---|
+| the 1.0 JAR before this round | 30675 (45 under the cap of 30720) |
+| with all four parts built behind `Ui` constants that are false there | 30703 (17 under) |
+| the same with the AI CLIs named on a row and nothing else (`Text.ai` reached from the list) | 31150 (430 over) |
+
+Brief answers (#70) and the quiet mark (#72) both go only to a pane
+that runs an AI CLI *as the client names one*, and the names alone are
+447 bytes; the hosts' flags, the setting and its record field (#70)
+would come on top. The letter of a directory's colour (#71) needs the
+twelve names to find the letter, more than the 17 bytes that are left.
+#73 was decided for the 2.0 build only. So `Ui.BRIEF`, `Ui.PROJECTS`,
+`Ui.DONE` and `Ui.WHERE` are false in the 1.0 build, its list, its
+bodies and its menus are as they were, and the tests say so on that
+build (S36, S37, S38, F54, F55, F56 run on both). Nothing an earlier
+feature gave the small build was taken out to make room. The 28 bytes
+the round did cost it are the shared code's: the tables were moved
+into classes ProGuard drops there (`Theme`, `Commands`) after the first
+build came out 409 over.
+
+#70 asks for *both builds*, and the core's guideline says the 1.0
+build shows the colour's letter: both are open with the owner, and
+the pull request says so. Making room would mean dropping something
+the small build has today.
+
+**Deviations from the plan**
+
+- **The setting is the off switch in the record** (`Prefs.noBrief`):
+  a field that starts false costs the 1.0 JAR nothing, and a record
+  from before the setting reads as on by construction.
+- **A row with a colour and no directory** is drawn as the hub (or a
+  relay) says: the colour column is taken on its own, and only the
+  grouping needs the directory. The hub never writes that pair.
+- **The quiet mark is `.`**, as section 2.4 argued, not the waiting
+  `v` drawn another way: the phone's `List` has one way to draw a
+  character. Open with the owner.
+- **Test ids.** As planned, S36 to S39 and F54 to F57.
+- **An existing test changed**: F43 (themes) pressed Down nine times to
+  reach *Paper* from the top, one more than it takes, and was held by
+  the end of the form; with the *Brief answers* box after the themes
+  the ninth Down reached the box. The emulator enters a group at its
+  chosen entry, so *Paper* is eight Downs away once *Green* is chosen,
+  and the test now says so.
+- **The harness** gives the test agent a `HOME`, a `PATH` and a UTF-8
+  locale of the run's own. Before, the agent inherited the
+  environment of whoever ran the suite: its `home` flag and the AI
+  CLIs it listed were the machine's, which a `+ pane` test cannot
+  have, and which would have put the names of the installed CLIs into
+  a run's logs.
+- **Commits** are fewer and larger than section 8 lists: the four
+  parts share the list's loop, the parallel vectors and the two test
+  files, and were built and tested together.
+
+**What the local review found and fixed**: the tables of names in
+`Text` were kept by the 1.0 build through its static initialiser
+(moved); the quiet mark first cost the shared row code a local
+(restructured so the 1.0 build compiles none of it); a comment on
+`Text.dir` promised a check it does not make (the body escapes quotes
+instead).
+
+**Not run**: a real handset. How the bar looks in a phone's own
+`List`, whether a phone's `Display.getColor` tells the truth about
+its ground, and whether an old phone draws a row's image at all are
+for a phone to say; the emulator draws the bar and answers white. A
+hub older than 2026-12-05 was stood in for by the relay cutting the
+listing at the pane's id (F56) and refusing the `brief` field (S36).
 
 ## Test run
 
-Link to the recorded run: result, commit, logs, screenshots.
+**335 tests, 0 failed** — 89 `midp2`, 51 `midp1`, 9 `midp2@e90`, 185
+unit cases and the log search, against the core at `7983a1b` (its
+`main` of 2026-12-05). Run `20261205-231814-0a84f5f`, recorded as issue
+[#75](https://github.com/notmarkopadjen/muxway-midp/issues/75). The
+1.0 JAR is 30703 bytes, 17 under the cap; the 2.0 JAR 72496.
+
+The run before it, on the commit before, had three failures, all in
+the tests and none in the app: F20 on both builds (the test agent's
+new environment had no locale, so its tmux wrote a title's spark as
+an underscore) and F43 (the themes test's ninth Down, see the review).
+Both are fixed in the commit the run above is of.
+
+| Test | Builds | What it says |
+|---|---|---|
+| S36 | both | brief not to a shell, not without the host's flag, never with a key; a hub that refuses the field: said in words, nothing typed, no Enter after it |
+| S37 | both | a colour in capitals, 300 letters, control characters and a time of letters draw nothing |
+| S38 | both | a reader is told no directory and no colour, and its list is the hub's |
+| S39 | 2.0 | a relay's `cwd`, `home` and starters: the hub's `400` said, no pane made; without the flags the plain body |
+| F54 | both | on by default, off in Settings, kept off across a restart |
+| F55 | both | the order by project, the hub's colours, a pin and a `none` from another client, the overlay |
+| F56 | both | `v` while it waits, `.` once seen, nothing in the inbox, a shell unmarked, an older hub as before, gone when working |
+| F57 | 2.0 | another directory with Claude, home with the shell, here; the stand-in CLI started in the directory asked for |
