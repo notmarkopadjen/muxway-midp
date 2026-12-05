@@ -96,8 +96,10 @@ class Core:
     def agent_env(self):
         """An agent's own HOME and PATH, the run's and nobody's: the agent offers home where it finds
         one and lists the AI CLIs on its PATH and under its home, and neither may be those of the
-        machine the suite runs on. The home is there only for a test that asks for it."""
-        return {"HOME": str(self.dir / "home"), "PATH": os.pathsep.join(([str(self.bin_dir)] if self.bin_dir else []) + ["/usr/bin", "/bin"])}
+        machine the suite runs on. The home is there only for a test that asks for it. The locale
+        is UTF-8, as the panes' is: the agent's tmux writes a title's spark as it is only in one."""
+        return {"HOME": str(self.dir / "home"), "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8",
+                "PATH": os.pathsep.join(([str(self.bin_dir)] if self.bin_dir else []) + ["/usr/bin", "/bin"])}
 
     def stop(self, name):
         p = self.procs.pop(name, None)

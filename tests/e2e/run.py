@@ -1584,10 +1584,13 @@ def f43(run, name, profile):
     open_pane(phone)
     phone.expect(r"^Theme 0$", "amber by default")
     phone.shot("amber")
-    for downs, theme, shot in ((8, 1, "green"), (9, 2, "paper")):
+    # Server, token, width, refresh, the three Text entries, then the themes. The emulator enters a
+    # group at its chosen entry, so paper is one Down from green, as green was from amber; a Down more
+    # would leave the themes for the box after them.
+    for downs, theme, shot in ((8, 1, "green"), (8, 2, "paper")):
         phone.pick("Settings")
         phone.expect(r"^Settings: ", "settings")
-        phone.key(*(["Down"] * downs))  # server, token, width, refresh, the three Text entries, then the themes
+        phone.key(*(["Down"] * downs))
         phone.click("select")
         phone.click("right")  # OK
         phone.expect(r"^Theme " + str(theme) + "$", f"theme {theme} saved")
