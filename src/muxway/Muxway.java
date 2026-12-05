@@ -22,7 +22,7 @@ import javax.microedition.midlet.MIDlet;
 public final class Muxway extends MIDlet implements CommandListener, Runnable {
     private static final int LIST = 1, OPEN = 2, REFRESH = 3, POLL = 4, SEND = 5, TYPE = 6, KEY = 7, PROBE = 8, UPLOAD = 9,
         INBOX = 10, ANSWER = 11, LATER = 12, LISTQ = 13, SESSION = 14, TALK = 15, MAIL = 16, MAILTO = 17, SPLIT = 18,
-        CLOSE = 19, DESK = 20;
+        CLOSE = 19, DESK = 20, WHERE = 21, WHAT = 22;
 
     // Labels on the phone, names in the protocol.
     private static final String[][] KEYS = {
@@ -72,6 +72,18 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     private Vector marks;
     // Whether each row's pane is parked for later; MIDP 2.0 build only.
     private Vector later;
+    // The directory of each row's pane (empty when the hub told none, or no colour with it) and its
+    // colour, the table's index or -1; MIDP 2.0 build only.
+    private Vector dirs;
+    private Vector hues;
+    // The colours of the pane rows as last listed, by name, for the trace; and the bars drawn so far.
+    private StringBuffer hueNames;
+    private Image[] bars;
+    // Whether each row's pane runs an AI CLI, as the list names one; MIDP 2.0 build only.
+    private Vector ais;
+    // Brief answers in Settings, there only while some host lists the flag; MIDP 2.0 build only.
+    private ChoiceGroup briefChoice;
+    private boolean briefShown;
     // The hosts, their flags and what each list row is; MIDP 2.0 build only.
     private Hosts hosts;
     // Messages and a pane's mail; MIDP 2.0 build only.
@@ -91,6 +103,17 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     private int confirming;
     // The pane whose window + pane splits, and the pane a job wants opened once it is done.
     private String splitting;
+    // What + pane asked before the confirmation: the list the two questions share, which of them it
+    // holds, the directories and starters its rows stand for, and the picks. MIDP 2.0 build only.
+    private List chooser;
+    private int choosing;
+    private String splitName;
+    private String[] whereDirs;
+    private boolean whereHome;
+    private String[] starters;
+    private String splitDir;
+    private boolean splitHome;
+    private String splitStart;
     private int openNext = -1;
     // Desk on the list's menu: the desk's focused pane opened from the hub's desk; MIDP 2.0 build only.
     private Command deskCmd;
@@ -144,6 +167,19 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         if (Ui.THEME) {
             themeChoice = new ChoiceGroup("Theme", ChoiceGroup.EXCLUSIVE, Theme.NAMES, null);
             setup.append(themeChoice);
+        }
+        if (Ui.BRIEF) {
+            briefChoice = new ChoiceGroup("Answers", ChoiceGroup.MULTIPLE, new String[] {"Brief answers"}, null);
+            ais = new Vector();
+        }
+        if (Ui.PROJECTS) {
+            dirs = new Vector();
+            hues = new Vector();
+        }
+        if (Ui.WHERE) {
+            chooser = new List("", List.IMPLICIT);
+            chooser.addCommand(back);
+            chooser.setCommandListener(this);
         }
         setup.append(help);
         setup.addCommand(ok);
@@ -330,10 +366,34 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             int i = hosts.at(panes.getSelectedIndex());
             if (i >= 0 && i < addresses.size() && ((Boolean) writable.elementAt(i)).booleanValue()) {
                 splitting = (String) addresses.elementAt(i);
-                confirming = SPLIT;
-                ask("New pane beside " + names.elementAt(i) + "?", new String[] {"Beside", "Below", "Cancel"});
+                splitName = (String) names.elementAt(i);
+                if (Ui.WHERE) {
+                    where(i);
+                } else {
+                    confirmSplit();
+                }
             } else {
                 alert("Pick a writable pane first.", panes);
+            }
+        } else if (Ui.WHERE && d == chooser) {
+            int i = c == List.SELECT_COMMAND ? chooser.getSelectedIndex() : -1;
+            if (i < 0) {
+                // Back, or anything but a pick: nothing was asked of the host.
+                display.setCurrent(panes);
+            } else if (choosing == WHERE) {
+                // Here sends nothing; a directory is one the listing told; home is a word. Never two of them.
+                if (i >= 1 && i <= whereDirs.length) {
+                    splitDir = whereDirs[i - 1];
+                } else if (whereHome && i == whereDirs.length + 1) {
+                    splitHome = true;
+                }
+                what();
+            } else {
+                // Shell sends nothing; a starter is a word of the fixed list the host named.
+                if (i >= 1 && i <= starters.length) {
+                    splitStart = starters[i - 1];
+                }
+                confirmSplit();
             }
         } else if (Ui.HOSTS && d == hosts.box && c == hosts.start) {
             String name = hosts.box.getString().trim();
@@ -514,6 +574,118 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         return i >= 0 ? (String) names.elementAt(i) : address;
     }
 
+    /**
+     * + pane's first question, where the new pane starts: here, the host's other directories as the
+     * list holds them (at most seven, each once, each one the hub's shape of a dir), home. Directories
+     * only on a host that lists cwd, home only where it lists home; with nothing but here there is
+     * nothing to ask. Nothing is kept between two questions. MIDP 2.0 build only.
+     */
+    private void where(int row) {
+        String host = hostOf(splitting);
+        int h = hosts.names.indexOf(host);
+        splitDir = null;
+        splitHome = false;
+        splitStart = null;
+        starters = h < 0 ? new String[0] : Commands.starters((String) hosts.flags.elementAt(h));
+        whereHome = h >= 0 && hosts.flag(h, "home");
+        String here = (String) dirs.elementAt(row);
+        Vector found = new Vector();
+        Vector marks = new Vector();
+        for (int k = 0; h >= 0 && hosts.flag(h, "cwd") && k < addresses.size() && found.size() < 7; k++) {
+            String dir = (String) dirs.elementAt(k);
+            if (hostOf((String) addresses.elementAt(k)).equals(host) && !dir.equals(here) && found.indexOf(dir) < 0 && Text.dir(dir)) {
+                found.addElement(dir);
+                marks.addElement(hues.elementAt(k));
+            }
+        }
+        whereDirs = new String[found.size()];
+        found.copyInto(whereDirs);
+        if (whereDirs.length == 0 && !whereHome) {
+            what();
+            return;
+        }
+        clear(chooser);
+        chooser.setTitle("New pane starts");
+        StringBuffer said = new StringBuffer("Here" + (here.length() > 0 ? " " + Text.folder(here) : ""));
+        chooser.append(said.toString(), bar(((Integer) hues.elementAt(row)).intValue()));
+        for (int k = 0; k < whereDirs.length; k++) {
+            String label = Text.folder(whereDirs[k]);
+            chooser.append(label, bar(((Integer) marks.elementAt(k)).intValue()));
+            said.append('\n').append(label);
+        }
+        if (whereHome) {
+            chooser.append("Home", bar(-1));
+            said.append("\nHome");
+        }
+        choosing = WHERE;
+        Trace.show("Where " + said.toString());
+        display.setCurrent(chooser);
+    }
+
+    /** + pane's second question, what the pane begins with: the shell, or an AI CLI the host found installed. */
+    private void what() {
+        if (starters.length == 0) {
+            confirmSplit();
+            return;
+        }
+        clear(chooser);
+        chooser.setTitle("Begins with");
+        chooser.append("Shell", null);
+        StringBuffer said = new StringBuffer("Shell");
+        for (int k = 0; k < starters.length; k++) {
+            String label = Commands.starterName(starters[k]);
+            chooser.append(label, null);
+            said.append('\n').append(label);
+        }
+        choosing = WHAT;
+        Trace.show("What " + said.toString());
+        display.setCurrent(chooser);
+    }
+
+    /** The split is confirmed as it always was; the question says what was picked. MIDP 2.0 build only. */
+    private void confirmSplit() {
+        confirming = SPLIT;
+        String picked = "";
+        if (Ui.WHERE) {
+            picked = (splitHome ? " in home" : splitDir != null ? " in " + Text.folder(splitDir) : "")
+                + (splitStart != null ? " with " + Commands.starterName(splitStart) : "");
+        }
+        ask("New pane" + picked + " beside " + splitName + "?", new String[] {"Beside", "Below", "Cancel"});
+    }
+
+    private static void clear(List list) {
+        for (int i = list.size() - 1; i >= 0; i--) {
+            list.delete(i);
+        }
+    }
+
+    /**
+     * The row's image: a bar in the directory's colour, three pixels of it and two of nothing, as high
+     * as the phone's own font; all nothing for a row without a colour, so the names stay in a column.
+     * The phone's own ground picks the set: the dark themes' hues on a dark List, paper's on a light
+     * one. MIDP 2.0 build only.
+     */
+    private Image bar(int hue) {
+        if (bars == null) {
+            bars = new Image[Theme.HUES.length + 1];
+        }
+        if (bars[hue + 1] == null) {
+            int w = 5, h = Math.max(8, javax.microedition.lcdui.Font.getDefaultFont().getHeight());
+            int[] rgb = new int[w * h];
+            if (hue >= 0) {
+                int ground = display.getColor(Display.COLOR_BACKGROUND);
+                boolean light = ((ground >> 16) & 0xff) + ((ground >> 8) & 0xff) + (ground & 0xff) > 381;
+                for (int i = 0; i < rgb.length; i++) {
+                    if (i % w < 3) {
+                        rgb[i] = 0xff000000 | Theme.hue(hue, light);
+                    }
+                }
+            }
+            bars[hue + 1] = Image.createRGBImage(rgb, w, h, true);
+        }
+        return bars[hue + 1];
+    }
+
     /** A question with its answers as a list; the pick comes back through confirming. MIDP 2.0 build only. */
     private void ask(String question, String[] answers) {
         confirm.setTitle(question);
@@ -582,6 +754,10 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             prefs.theme = themeChoice.getSelectedIndex();
             Trace.show("Theme " + prefs.theme);
         }
+        if (Ui.BRIEF && briefShown) {
+            prefs.noBrief = !briefChoice.isSelected(0);
+            Trace.show("Brief " + (prefs.noBrief ? "off" : "on"));
+        }
         prefs.save();
         if (open) {
             alert("Unencrypted: the token travels in the clear. Use a relay and a token scoped to this phone (docs/features/relay.md).", setup);
@@ -614,6 +790,24 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         textChoice.setSelectedIndex(prefs.text, true);
         if (Ui.THEME) {
             themeChoice.setSelectedIndex(prefs.theme, true);
+        }
+        if (Ui.BRIEF) {
+            // Offered only while a host of the last list takes the wish; before any list the default stands.
+            boolean offer = false;
+            for (int h = 0; h < hosts.names.size(); h++) {
+                offer |= hosts.flag(h, "brief");
+            }
+            if (offer != briefShown) {
+                // Before the Keys line, the form's last item.
+                if (offer) {
+                    setup.insert(setup.size() - 1, briefChoice);
+                } else {
+                    setup.delete(setup.size() - 2);
+                }
+                briefShown = offer;
+            }
+            briefChoice.setSelectedIndex(0, !prefs.noBrief);
+            Trace.show("Brief " + (!offer ? "not offered" : prefs.noBrief ? "off" : "on"));
         }
     }
 
@@ -649,6 +843,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         }
         if (Ui.LATER) {
             view.later = ((Boolean) later.elementAt(i)).booleanValue();
+        }
+        if (Ui.PROJECTS) {
+            view.hue = ((Integer) hues.elementAt(i)).intValue() + 1;
+        }
+        if (Ui.BRIEF) {
+            view.ai = ((Boolean) ais.elementAt(i)).booleanValue();
         }
         view.cols = prefs.width;
         view.lenses = LENSES;
@@ -824,7 +1024,8 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
                 // its screen would never be shown. Without the screen (an older hub, a relay's ok) the pane is read
                 // after a moment, as before. A stranger answering may have ended the view: then there is nothing to show.
                 if ((job == KEY ? input(Api.key(arg), true)
-                    : input(Api.json("text", arg), job == TYPE) && (job == TYPE || input(Api.key("Enter"), true)))
+                    : input(Ui.BRIEF ? Api.text(arg, brief()) : Api.json("text", arg), job == TYPE)
+                        && (job == TYPE || input(Api.key("Enter"), true)))
                     && view != null) {
                     display.setCurrent(view);
                     if (!echoed) {
@@ -886,6 +1087,16 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
 
     private String etag = "";
 
+    /**
+     * True when a text to the open pane carries the wish for a brief answer: the setting is on, the
+     * pane runs an AI CLI as the list names one, and its host lists the flag (a hub that does not
+     * know the field refuses the whole request). MIDP 2.0 build only.
+     */
+    private boolean brief() {
+        int h = hosts.names.indexOf(hostOf(view.address));
+        return !prefs.noBrief && view.ai && h >= 0 && hosts.flag(h, "brief");
+    }
+
     private void list() throws IOException {
         // The hosts first on the 2.0 build: their lines head the rows.
         String hostRows = null;
@@ -913,6 +1124,13 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         }
         if (Ui.LATER) {
             later.removeAllElements();
+        }
+        if (Ui.PROJECTS) {
+            dirs.removeAllElements();
+            hues.removeAllElements();
+        }
+        if (Ui.BRIEF) {
+            ais.removeAllElements();
         }
         // Hosts are named in the row only when there is more than one and no host lines.
         String host = null;
@@ -945,7 +1163,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             // and after zz what waits underneath, from the pending column.
             String kind = f.length > 4 ? f[4].trim() : "";
             String mark = Ui.NAMES ? Text.marks(kind, f.length > 9 ? f[9].trim() : "") : Text.mark(kind);
+            // A turn that ended and calls no more: a quiet mark where a waiting pane has its character, on
+            // an AI CLI's row only, from a done_at column that is a time. The list alone says it.
             String label = (w ? "*" : " ") + mark + (mark.length() > 1 ? " " : "") + row;
+            if (Ui.DONE && kind.length() == 0 && f.length > 11 && Text.doneAt(f[11].trim()) && Text.ai(f)) {
+                label = (w ? "*." : " .") + row;
+            }
             if (Ui.TALK) {
                 labels.addElement(label);
                 talk.addElement(f.length > 6 ? f[6] : "");
@@ -967,6 +1190,16 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             if (Ui.LATER) {
                 later.addElement(new Boolean(kind.equals("later")));
             }
+            if (Ui.PROJECTS) {
+                // A row has a directory here only when the hub wrote the colour column with it: a hub
+                // before the column gives the list as it was.
+                boolean told = f.length > 12;
+                dirs.addElement(told ? f[8].trim() : "");
+                hues.addElement(new Integer(told ? Theme.index(f[12].trim()) : -1));
+            }
+            if (Ui.BRIEF) {
+                ais.addElement(new Boolean(Text.ai(f)));
+            }
         }
         if (Ui.HOSTS) {
             fill(hostRows, labels, talk, shown);
@@ -984,6 +1217,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         }
         if (panes.size() == 0) {
             panes.append("No panes. Expose one on a host.", null);
+        }
+        if (Ui.PROJECTS) {
+            Trace.show("Hues:" + hueNames.toString());
         }
         Trace.show("Panes: " + shown.toString());
         // A quiet re-read leaves a screen opened meanwhile alone.
@@ -1008,8 +1244,35 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         int[] group = Talk.groups(addresses, talk);
         boolean framed = Talk.any(group);
         // The parallel vectors, the ids among them, so a view opened from a regrouped row gets its own pane's id.
-        Vector[] kept = Ui.IDS ? new Vector[] {addresses, names, commands, writable, later, marks, ids}
-            : new Vector[] {addresses, names, commands, writable, later, marks};
+        Vector all = new Vector();
+        all.addElement(addresses);
+        all.addElement(names);
+        all.addElement(commands);
+        all.addElement(writable);
+        all.addElement(later);
+        all.addElement(marks);
+        if (Ui.IDS) {
+            all.addElement(ids);
+        }
+        boolean coloured = false;
+        Object[] dirWas = null, hueWas = null;
+        if (Ui.PROJECTS) {
+            all.addElement(dirs);
+            all.addElement(hues);
+            dirWas = new Object[n];
+            hueWas = new Object[n];
+            dirs.copyInto(dirWas);
+            hues.copyInto(hueWas);
+            for (int i = 0; i < n; i++) {
+                coloured |= ((Integer) hueWas[i]).intValue() >= 0;
+            }
+            hueNames = new StringBuffer();
+        }
+        if (Ui.BRIEF) {
+            all.addElement(ais);
+        }
+        Vector[] kept = new Vector[all.size()];
+        all.copyInto(kept);
         Object[][] was = new Object[kept.length][];
         for (int k = 0; k < kept.length; k++) {
             was[k] = new Object[kept[k].size()];
@@ -1033,6 +1296,20 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             sessions |= hosts.flag(h, "sessions");
             shown.append(line).append('\n');
             hosts.rows.addElement(new Integer(-1 - h));
+            if (Ui.PROJECTS) {
+                // By project first: a directory's panes together, the panes without one last.
+                String[] dir = new String[m];
+                for (int p = 0; p < m; p++) {
+                    dir[p] = (String) dirWas[member[p]];
+                }
+                int[] by = Talk.projects(dir);
+                int[] moved = new int[m];
+                for (int p = 0; p < m; p++) {
+                    moved[p] = member[by[p]];
+                }
+                member = moved;
+            }
+            // Then a talk group's rows together behind its first: the frame needs them adjacent.
             int[] sub = new int[m];
             for (int p = 0; p < m; p++) {
                 sub[p] = group[member[p]];
@@ -1041,7 +1318,11 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             for (int p = 0; p < m; p++) {
                 int i = member[order[p]];
                 String label = (framed ? String.valueOf(Talk.edge(sub, order, p)) : "") + (String) labels.elementAt(i);
-                panes.append(label, null);
+                int hue = Ui.PROJECTS ? ((Integer) hueWas[i]).intValue() : -1;
+                panes.append(label, coloured ? bar(hue) : null);
+                if (Ui.PROJECTS) {
+                    hueNames.append(' ').append(hue < 0 ? "-" : Theme.HUES[hue]);
+                }
                 shown.append(label).append('\n');
                 if (first < 0) {
                     first = panes.size() - 1;
@@ -1162,6 +1443,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             }
             if (Ui.LATER) {
                 v.later = ((Boolean) later.elementAt(k)).booleanValue();
+            }
+            if (Ui.PROJECTS) {
+                v.hue = ((Integer) hues.elementAt(k)).intValue() + 1;
+            }
+            if (Ui.BRIEF) {
+                v.ai = ((Boolean) ais.elementAt(k)).booleanValue();
             }
             // One more read, checked once: the pane's own rows, or a stranger again, which is the end.
             int status = api.call("panes/" + address + "?" + query(), null, null);
@@ -1381,10 +1668,14 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             alert("Not a window.", panes);
             return;
         }
-        int status = api.call("windows/" + hostOf(a) + "/" + rest.substring(0, dot) + "/panes", "{\"direction\":\"" + arg + "\"}", null);
+        int status = api.call("windows/" + hostOf(a) + "/" + rest.substring(0, dot) + "/panes",
+            Ui.WHERE ? Api.split(arg, splitDir, splitHome, splitStart) : Api.split(arg, null, false, null), null);
         Trace.show("Split " + status);
         if (status == 201) {
             opened(api.body);
+        } else if (Ui.WHERE && status == 400) {
+            // A directory the host's roots do not cover, a host without a home, a CLI it has not got.
+            alert("The host refused it. Nothing was made.", panes);
         } else if (status == 409) {
             alert("The window is full.", panes);
         } else {

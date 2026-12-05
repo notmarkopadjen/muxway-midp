@@ -41,6 +41,10 @@ final class PaneView extends Canvas {
     String mark = " ";
     // The host takes files for this pane, as the probe found.
     boolean inbox;
+    // The colour of the pane's directory: the table's index and one, 0 for none; the overlay leads with it.
+    // And whether the pane runs an AI CLI, as the list names one. MIDP 2.0 build only.
+    int hue;
+    boolean ai;
     // Parked for later by its owner; the overlay says so.
     boolean later;
     // True once the view holds rows of its own; before that it draws the warm-up or nothing, never a borrowed screen.
@@ -254,6 +258,10 @@ final class PaneView extends Canvas {
         }
         if (info) {
             String lead = lead();
+            if (Ui.PROJECTS && hue > 0) {
+                // Room for the directory's bar, drawn below once the row is.
+                lead = " " + lead;
+            }
             String shown = name.length() > 0 ? name : title;
             // The right end says read-only where the token cannot write; a header says so on every client.
             String right = Ui.NAMES && !writable ? "read-only" : null;
@@ -270,6 +278,14 @@ final class PaneView extends Canvas {
                 g.setColor(Ui.THEME ? theme.ink : 0x000000);
             } else {
                 bar(g, y0, lead + shown, right);
+            }
+            if (Ui.PROJECTS && hue > 0) {
+                // The directory's colour as on every client: a bar of it before the name, on the theme's ground.
+                g.setColor(theme.bg);
+                g.fillRect(0, y0, font.charWidth(' '), lh);
+                g.setColor(theme.hue(hue - 1));
+                g.fillRect(1, y0, Math.min(3, font.charWidth(' ') - 1), lh);
+                g.setColor(theme.ink);
             }
             int last = body.length - offset;
             int first = Math.max(0, last - bodyRows());
@@ -360,6 +376,9 @@ final class PaneView extends Canvas {
             String said = "Info " + (info ? "on" : "off") + (Ui.LATER && later ? " italic" : "");
             if (Ui.NAMES) {
                 said += ": " + lead() + (name.length() > 0 ? name : title) + (writable ? "" : " read-only");
+                if (Ui.PROJECTS && hue > 0) {
+                    said += " hue " + Theme.HUES[hue - 1];
+                }
             }
             Trace.show(said);
             repaint();

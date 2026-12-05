@@ -152,13 +152,13 @@ public final class UnitTest {
     private static void prefsTests() {
         Prefs p = new Prefs();
         p.read("1\nhttp://relay.example.com\nabc\n0\n5\n1");
-        eq("prefs_old_record_reads_with_defaults", p.record(), "4\nhttp://relay.example.com\nabc\n0\n5\n" + Ui.TEXT + "\n\n0");
+        eq("prefs_old_record_reads_with_defaults", p.record(), "5\nhttp://relay.example.com\nabc\n0\n5\n" + Ui.TEXT + "\n\n0\n1");
         eq("prefs_unknown_pane_is_auto", String.valueOf(p.view("h/work/0.0")), "0");
         p.setView("h/work/0.0", 1);
         p.setView("h/work/1.0", 2);
         p.setView("h/work/0.0", 2);
         p.text = 2;
-        eq("prefs_panes_in_record", p.record(), "4\nhttp://relay.example.com\nabc\n0\n5\n2\n\n0\nh/work/0.0\t2\nh/work/1.0\t2");
+        eq("prefs_panes_in_record", p.record(), "5\nhttp://relay.example.com\nabc\n0\n5\n2\n\n0\n1\nh/work/0.0\t2\nh/work/1.0\t2");
         Prefs q = new Prefs();
         q.read(p.record() + "\nbroken line\n\tno address\nh/work/2.0\tx");
         eq("prefs_record_round_trip", String.valueOf(q.view("h/work/1.0")) + q.view("h/work/0.0") + q.text, "222");
@@ -167,8 +167,8 @@ public final class UnitTest {
             q.setView("h/s/" + i + ".0", 1);
         }
         eq("prefs_cap_drops_oldest", String.valueOf(q.view("h/work/0.0")) + q.view("h/s/7.0") + q.view("h/s/8.0") + q.view("h/s/39.0"), "0011");
-        eq("prefs_cap_size", String.valueOf(Text.split(q.record(), '\n').length), String.valueOf(8 + Prefs.PANES));
-        q.read("5\nx\ny\n0\n0");
+        eq("prefs_cap_size", String.valueOf(Text.split(q.record(), '\n').length), String.valueOf(9 + Prefs.PANES));
+        q.read("6\nx\ny\n0\n0");
         eq("prefs_unknown_version_ignored", q.server, "http://relay.example.com");
         q.read("2\nhttp://relay.example.com\nabc\n0\n5\n1\nh/work/0.0\t1");
         eq("prefs_v2_record_has_no_stamp", q.installed + q.view("h/work/0.0"), "1");
@@ -186,6 +186,66 @@ public final class UnitTest {
         eq("prefs_v4_record_round_trip", t.theme + "" + t.view("h/work/4.0") + t.view("h/work/0.0"), "211");
         t.read("4\nhttp://relay.example.com\nabc\n0\n5\n1\n\n7\nh/work/0.0\t1");
         eq("prefs_theme_clamped", String.valueOf(t.theme), "2");
+        eq("prefs_v4_record_is_brief", String.valueOf(t.noBrief) + t.view("h/work/0.0"), "false1");
+        t.noBrief = true;
+        t.setView("h/work/5.0", 2);
+        Prefs b = new Prefs();
+        b.read(t.record());
+        eq("prefs_v5_record_round_trip", b.noBrief + "" + b.theme + b.view("h/work/5.0") + b.view("h/work/0.0"), "true221");
+        b.read("5\nhttp://relay.example.com\nabc\n0\n5\n1\n\n0\nx\nh/work/0.0\t1");
+        eq("prefs_brief_junk_is_on", b.noBrief + "" + b.view("h/work/0.0"), "false1");
+    }
+
+    private static String order(String[] dir) {
+        return ints(Talk.projects(dir));
+    }
+
+    /** Brief answers, the directory's colour, the quiet mark's column, and where a new pane starts. */
+    private static void roundTests() {
+        eq("brief_only_with_the_wish", Api.text("why did the build fail", true) + Api.text("ls", false),
+            "{\"text\":\"why did the build fail\",\"brief\":true}{\"text\":\"ls\"}");
+        eq("brief_text_escaped_and_never_the_flag", Api.text("say \"x\",\"brief\":true \\", false), "{\"text\":\"say \\\"x\\\",\\\"brief\\\":true \\\\\"}");
+        eq("a_key_has_no_brief", Api.key("Enter"), "{\"key\":\"Enter\"}");
+        StringBuffer all = new StringBuffer();
+        for (int i = 0; i < Theme.HUES.length; i++) {
+            all.append(Theme.index(Theme.HUES[i])).append(' ');
+        }
+        eq("hue_twelve_names_in_table_order", all.toString() + Theme.HUES[5] + Theme.HUES[11], "0 1 2 3 4 5 6 7 8 9 10 11 cyantan");
+        eq("hue_none_empty_and_junk", "" + Theme.index("none") + Theme.index("") + Theme.index("Cyan") + Theme.index("cyan ") + Theme.index("#3ad6ff")
+            + Theme.index("../x") + Theme.index(repeat('c', 300)), "-1-1-1-1-1-1-1");
+        eq("hue_sets", Integer.toHexString(Theme.hue(5, false)) + " " + Integer.toHexString(Theme.hue(5, true)) + " "
+            + Integer.toHexString(new Theme(2).hue(0)) + " " + Integer.toHexString(new Theme(1).hue(11)), "3ad6ff b5f73 8a6b00 c8a06a");
+        eq("done_at_is_digits", String.valueOf(Text.doneAt("1767225600")) + Text.doneAt("0") + Text.doneAt("") + Text.doneAt("-1") + Text.doneAt("17x")
+            + Text.doneAt("1.5") + Text.doneAt(repeat('1', 13)) + Text.doneAt(" 1"), "truetruefalsefalsefalsefalsefalsefalse");
+        eq("ai_by_command_or_spark", String.valueOf(Text.ai(Text.split("h/w/0.0\twrite\tclaude\tx", '\t'))) + Text.ai(Text.split("h/w/0.0\twrite\tnode\t\u2733 x", '\t'))
+            + Text.ai(Text.split("h/w/0.0\twrite\tcodex", '\t')) + Text.ai(Text.split("h/w/0.0\twrite\tbash\tclaude", '\t'))
+            + Text.ai(Text.split("h/w/0.0\twrite\tnode\t* x", '\t')) + Text.ai(Text.split("h/w/0.0\twrite", '\t')), "truetruetruefalsefalsefalse");
+        eq("dir_shape", String.valueOf(Text.dir("/home/alice/src/app")) + Text.dir("/a") + Text.dir("/home/alice/my project"), "truetruetrue");
+        eq("dir_rejects", String.valueOf(Text.dir("")) + Text.dir("/") + Text.dir("home/alice") + Text.dir("/home/alice/") + Text.dir("/home//alice")
+            + Text.dir("/home/./alice") + Text.dir("/home/../etc") + Text.dir("/home/alice/..") + Text.dir("/x\u0007y") + Text.dir("/x\ny")
+            + Text.dir("/" + repeat('a', 341)), "falsefalsefalsefalsefalsefalsefalsefalsefalsefalsefalse");
+        eq("folder_short_whole_long_cut_at_a_slash", Text.folder("/home/alice/src/app") + " " + Text.folder("/home/alice/src/some/deeper/project/web")
+            + " " + Text.folder("/" + repeat('a', 40)), "/home/alice/src/app ../some/deeper/project/web .." + repeat('a', 26));
+        eq("starters_none", join(Commands.starters("sessions|close|cwd|home")) + "/" + join(Commands.starters("cwd|start=")) + "/" + join(Commands.starters("")), "//");
+        eq("starters_one_and_several", join(Commands.starters("cwd|home|keys2|start=claude")) + "/" + join(Commands.starters("brief|start=claude,codex,agy")),
+            "claude/claude|codex|agy");
+        eq("starters_only_the_six_each_once", join(Commands.starters("start=claude,sh,claude --resume,Claude,../x,,codex,claude,rm -rf,gemini,copilot,opencode,agy,aider")),
+            "claude|codex|gemini|copilot|opencode|agy");
+        eq("starters_flag_is_a_word", join(Commands.starters("restart=claude|xstart=codex|start")), "");
+        eq("starter_names", Commands.starterName("claude") + Commands.starterName("agy") + Commands.starterName("opencode") + Commands.starterName("sh"),
+            "ClaudeAntigravityOpenCodenull");
+        eq("split_plain_is_as_before", Api.split("h", null, false, null) + Api.split("v", null, false, null), "{\"direction\":\"h\"}{\"direction\":\"v\"}");
+        eq("split_dir_and_start", Api.split("v", "/home/alice/src/other", false, "claude"),
+            "{\"direction\":\"v\",\"dir\":\"/home/alice/src/other\",\"start\":\"claude\"}");
+        eq("split_home", Api.split("h", null, true, null) + Api.split("h", null, true, "codex"),
+            "{\"direction\":\"h\",\"home\":true}{\"direction\":\"h\",\"home\":true,\"start\":\"codex\"}");
+        eq("split_never_dir_with_home", Api.split("h", "/srv/www", true, null), "{\"direction\":\"h\",\"dir\":\"/srv/www\"}");
+        eq("split_dir_escaped", Api.split("h", "/a\"b\\c", false, null), "{\"direction\":\"h\",\"dir\":\"/a\\\"b\\\\c\"}");
+        eq("projects_listing_order_without_directories", order(new String[] {"", "", ""}), "0,1,2");
+        eq("projects_one_directory_together", order(new String[] {"/a", "/b", "/a", "/c", "/b"}), "0,2,1,4,3");
+        eq("projects_no_directory_last", order(new String[] {"", "/a", "", "/b", "/a"}), "1,4,3,0,2");
+        eq("projects_exact_path", order(new String[] {"/a", "/a/web", "/A", "/a"}), "0,3,1,2");
+        eq("projects_empty", order(new String[0]), "");
     }
 
     private static String label(String row, boolean hosts) {
@@ -328,6 +388,7 @@ public final class UnitTest {
 
     public static void main(String[] args) {
         talkTests();
+        roundTests();
         lensTests();
         lensAsciiTests();
         wrapTests();

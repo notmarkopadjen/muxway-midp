@@ -70,10 +70,11 @@ class Run:
 
 def setup(run, name, profile, mode="normal", expose="--write", read=f"{HOST}/*", write=f"{HOST}/*",
           props=None, revoke=False, before=None, says_claude=False, inbox=False, files=None, preview=False,
-          sessions=False, close=False, flags=None):
+          sessions=False, close=False, flags=None, home=False, starters=()):
     """flags: the hosts' flags column the relay writes, set before the phone's first read."""
     logs = run.logs(name)
-    core = Core(run, run.binary, logs).start(expose=expose, inbox=inbox, preview=preview, sessions=sessions, close=close)
+    core = Core(run, run.binary, logs).start(expose=expose, inbox=inbox, preview=preview, sessions=sessions, close=close,
+                                            home=home, starters=starters)
     run.cleanups.append(core.close)
     tok = core.token(read=read, write=write)
     if revoke:
@@ -2139,6 +2140,460 @@ def f52(run, name, profile):
     phone.shot("wap")
 
 
+# --- brief answers, projects, the quiet check, where a pane starts -------------------
+
+def input_bodies(relay, since=0):
+    """The bodies of the inputs posted since the n-th request, as the phone wrote them."""
+    return [r["body"] for r in relay.requests[since:] if r["method"] == "POST" and r["path"].split("?")[0].endswith("/input")]
+
+
+def reply(phone, text, after=0):
+    """Reply on the open pane: the text, then Send."""
+    phone.click("right")  # Reply
+    phone.expect(r"^Reply$", "the reply box", after=after)
+    phone.type(text)
+    phone.click("right")  # Send
+
+
+def back_and_open(phone, row):
+    """Back to the list, which is read again, and into its first pane once more."""
+    n = len(phone.trace())
+    phone.pick("Back")
+    phone.expect(r"^Panes: .*" + row, "the list again", after=n)
+    phone.click("select")
+    phone.expect(r"^work/0\.0: ", "content", after=n)
+    time.sleep(1)
+
+
+@test("S36", "Brief goes only where it may: not to a shell, not to a host without the flag, never with a key; a hub that does not know the field refuses and nothing is typed",
+      "e2e-security")
+def s36(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile)
+    wide = profile == "midp2"
+    claude = r"Claude · test-pane" if wide else r"test-pane \(claude\)"
+    open_pane(phone)
+    # A shell pane on a host that lists the flag: a text is a text.
+    m = len(relay.requests)
+    reply(phone, "echo a1")
+    wait_for("the first text", lambda: "a1" in core.pane())
+    time.sleep(1.5)
+    check(input_bodies(relay, m) == [b'{"text":"echo a1"}', b'{"key":"Enter"}'], f"to a shell: {input_bodies(relay, m)}")
+    # Claude, the list says, on a host whose flags lack brief: no flag either, and no setting to offer.
+    relay.says_claude = True
+    relay.hosts_flags = {HOST: "mail|later"}
+    back_and_open(phone, claude)
+    m = len(relay.requests)
+    reply(phone, "echo b2")
+    wait_for("the second text", lambda: "b2" in core.pane())
+    time.sleep(1.5)
+    check(input_bodies(relay, m) == [b'{"text":"echo b2"}', b'{"key":"Enter"}'], f"to a host without the flag: {input_bodies(relay, m)}")
+    # A relay that claims the flag for a hub that does not know the field: the hub's refusal in words, nothing typed.
+    relay.hosts_flags = {HOST: "mail|later|brief"}
+    relay.refuse_brief = True
+    back_and_open(phone, claude)
+    m = len(relay.requests)
+    n = len(phone.trace())
+    reply(phone, "echo c3", after=n)
+    if wide:
+        phone.expect(r"^Alert: The hub refused the request", "the refusal said", after=n)
+        phone.shot("refused")
+        dismiss(phone)
+        check(input_bodies(relay, m) == [b'{"text":"echo c3","brief":true}'], f"after the refusal: {input_bodies(relay, m)}")
+        check("c3" not in core.pane(), "a refused text was typed")
+    else:
+        wait_for("the third text", lambda: "c3" in core.pane())
+        time.sleep(1.5)
+        check(input_bodies(relay, m) == [b'{"text":"echo c3"}', b'{"key":"Enter"}'], f"the small build sent: {input_bodies(relay, m)}")
+    # A key never carries it, Claude pane and flag and all.
+    m = len(relay.requests)
+    n = len(phone.trace())
+    phone.click("k0")  # Keys
+    phone.expect(r"^Keys$", "the keys", after=n)
+    phone.click("select")  # Enter
+    wait_for("the key posted", lambda: input_bodies(relay, m), 10)
+    time.sleep(1)
+    check(input_bodies(relay, m) == [b'{"key":"Enter"}'], f"a key: {input_bodies(relay, m)}")
+    check(not any(b"brief" in b for b in input_bodies(relay) if b'"key"' in b), "a key carried brief")
+    if wide:
+        # Where no host lists the flag the setting is not there to be set.
+        relay.hosts_flags = {HOST: "mail|later"}
+        back_and_open(phone, claude)
+        n = len(phone.trace())
+        phone.pick("Settings")
+        phone.expect(r"^Brief not offered$", "no setting without the flag", after=n)
+        phone.shot("settings")
+    else:
+        check(not any(b"brief" in b for b in input_bodies(relay)), "the small build sent brief")
+
+
+def colour_cells(relay, cells):
+    """Forged cells of the listing: {pane index: (done_at, colour)}."""
+    for pane, (done, colour) in cells.items():
+        relay.cells[(f"{HOST}/work/0.{pane}", 11)] = done
+        relay.cells[(f"{HOST}/work/0.{pane}", 12)] = colour
+
+
+@test("S37", "A relay that forges the colour and done columns: a name in capitals, 300 letters, control characters, a time of letters; no bar, no mark",
+      "e2e-security")
+def s37(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, before=three_panes, says_claude=True)
+    colour_cells(relay, {0: ("17x", "Cyan"), 1: ("9" * 300, "c" * 300), 2: ("-1", "\x1b[2J../x")})
+    phone.expect(r"^Panes: .*test-pane-3", "pane list")
+    n = len(phone.trace())
+    phone.click("right")  # Refresh: the forged cells from the first read on
+    shown = phone.expect(r"^Panes: .*test-pane-3", "the forged list", after=n)
+    labels = panes_shown(phone)
+    if profile == "midp2":
+        check(labels == ["* Claude · test-pane", "* Claude · test-pane-2", "* Claude · test-pane-3"], f"rows: {labels!r}")
+        hues = [l for l in phone.trace()[n:] if l.startswith("Hues:")]
+        check(hues and hues[-1] == "Hues: - - -", f"a forged colour was taken: {hues}")
+    else:
+        check(labels == ["* test-pane (claude)", "* test-pane-2 (claude)", "* test-pane-3 (claude)"], f"rows: {labels!r}")
+        check(not any(l.startswith("Hues:") for l in phone.trace()), "the small build traced colours")
+    check(all(c >= " " for c in shown), f"a control character on the list: {shown!r}")
+    phone.shot("forged")
+    # A colour that is one, on a row whose directory the hub never told: drawn as the relay says, nothing more.
+    colour_cells(relay, {0: ("1767225600", "cyan")})
+    n = len(phone.trace())
+    phone.click("right")  # Refresh
+    phone.expect(r"^Panes: .*test-pane-3", "the list again", after=n)
+    labels = panes_shown(phone)
+    if profile == "midp2":
+        check(labels[0] == "*.Claude · test-pane" and labels[1:] == ["* Claude · test-pane-2", "* Claude · test-pane-3"], f"rows: {labels!r}")
+        check([l for l in phone.trace()[n:] if l.startswith("Hues:")][-1] == "Hues: cyan - -", "the colour named")
+    else:
+        check(labels == ["* test-pane (claude)", "* test-pane-2 (claude)", "* test-pane-3 (claude)"], f"rows: {labels!r}")
+    phone.shot("one-colour")
+    check(not any(r["method"] == "POST" for r in relay.requests), f"something was posted: {[r['path'] for r in relay.requests]}")
+
+
+def project_panes(core):
+    """Four panes: the project, a pane outside every root (told no directory), another directory, the project again."""
+    (core.preview / "other").mkdir()
+    for i, where in enumerate(("/", core.preview / "other", core.preview / "project"), start=1):
+        core.tmux_cmd("split-window", "-t", f"work:0.{i - 1}", "-c", str(where), "bash --norc --noprofile")
+        core.tmux_cmd("select-layout", "-t", "work:0", "tiled")
+        core.tmux_cmd("select-pane", "-t", f"work:0.{i}", "-T", f"test-pane-{i + 1}")
+        core.cli("expose", "--tmux-name", core.tmux, "-t", f"work:0.{i}", "--write")
+
+
+LISTED = ["test-pane (bash)", "test-pane-2 (bash)", "test-pane-3 (bash)", "test-pane-4 (bash)"]
+
+
+@test("S38", "A reader's list is unchanged: told no directory, it sees no group and no colour", "e2e-security")
+def s38(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, write=None, preview=True, before=project_panes)
+    phone.expect(r"^Panes: .*test-pane-4", "pane list")
+    rows = core.listing(tok)
+    check(all(len(f) == 13 and f[8] == "" and f[12] == "" for f in rows.values()), f"the hub told a reader a directory or a colour: {rows}")
+    check(panes_shown(phone) == ["  " + l for l in LISTED], f"a reader's rows: {panes_shown(phone)!r}")
+    if profile == "midp2":
+        check([l for l in phone.trace() if l.startswith("Hues:")][-1] == "Hues: - - - -", "a reader was shown a colour")
+    check("/project" not in "".join(phone.trace()) and "/other" not in "".join(phone.trace()), "a folder reached the phone")
+    phone.shot("reader")
+    check(not any(r["method"] == "POST" for r in relay.requests), f"something was posted: {[r['path'] for r in relay.requests]}")
+
+
+def splits(relay, since=0):
+    return [r["body"] for r in relay.requests[since:] if r["method"] == "POST" and r["path"].endswith("/panes")]
+
+
+def pane_count(core):
+    return len(core.tmux_cmd("list-panes", "-s", "-t", "work").splitlines())
+
+
+@test("S39", "A relay that claims cwd, home and starters the host has not got: the pick is sent, the hub's refusal is said and nothing is made; without the flags no field is sent",
+      "e2e-security", profiles=("midp2",))
+def s39(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, flags="mail|cwd|home|start=claude,sh,../x,claude --resume")
+    phone.expect("^" + phone.lp + r"\* test-pane", "the list")
+    phone.pick_list("+ pane", PANES_MENU_SPLIT)
+    # No directory was told, so home is all there is to ask; of the starters only a word of the list stays.
+    phone.expect(r"^Where Here\|Home$", "where")
+    phone.shot("where")
+    phone.key("Down")
+    phone.click("select")  # Home
+    phone.expect(r"^What Shell\|Claude$", "what")
+    phone.shot("what")
+    phone.key("Down")
+    phone.click("select")  # Claude
+    phone.expect(r"^Confirm New pane in home with Claude beside test-pane \(bash\)\?$", "the question")
+    n = len(phone.trace())
+    phone.click("select")  # Beside
+    phone.expect(r"^Split 400$", "refused", after=n)
+    phone.expect(r"^Alert: The host refused it\. Nothing was made\.$", "said so", after=n)
+    phone.shot("refused")
+    check(splits(relay) == [b'{"direction":"h","home":true,"start":"claude"}'], f"the split: {splits(relay)}")
+    check(pane_count(core) == 1, f"{pane_count(core)} panes after a refused split")
+    dismiss(phone)
+    # The same host as its hub lists it: nothing to ask, and the body of every split before this.
+    relay.hosts_flags = {HOST: "mail"}
+    n = len(phone.trace())
+    phone.click("right")  # Refresh
+    phone.expect("^" + phone.lp + r"\* test-pane", "the list again", after=n)
+    time.sleep(2.5)  # the hub takes one creation in two seconds, a refused one counted
+    m = len(relay.requests)
+    phone.pick_list("+ pane", PANES_MENU_SPLIT)
+    phone.expect(r"^Confirm New pane beside test-pane \(bash\)\?$", "nothing asked", after=n)
+    phone.click("select")  # Beside
+    phone.expect(r"^Split 201$", "made", after=n)
+    check(splits(relay, m) == [b'{"direction":"h"}'], f"the plain split: {splits(relay, m)}")
+    check(not any(l.startswith(("Where ", "What ")) for l in phone.trace()[n:]), "a host with nothing to ask was asked")
+    check(pane_count(core) == 2, f"{pane_count(core)} panes")
+
+
+@test("F54", "Brief answers: on by default, the text carries the wish and Enter does not; turned off in Settings, and kept off across a restart", "e2e-ui")
+def f54(run, name, profile):
+    logs = run.logs(name)
+    core = Core(run, run.binary, logs).start()
+    run.cleanups.append(core.close)
+    tok = core.token()
+    relay = Relay(core.url, logs, "normal")
+    relay.says_claude = True
+    run.cleanups.append(relay.close)
+    home = Path(run.tmp) / f"home-{name}-{profile}"
+    home.mkdir()
+    props = {"Muxway-Server": relay.url, "Muxway-Token": tok}
+    phone = Phone(run, name, profile, props, home=home)
+    run.cleanups.append(phone.close)
+    wide = profile == "midp2"
+    listed = core.get(tok, "/v1/hosts")[1]
+    check("|brief|" in "|" + listed.split("\t")[2].strip() + "|", f"the test host does not list brief: {listed!r}")
+
+    def opened(phone, after=0):
+        phone.expect(r"^Panes: .*test-pane", "pane list", after=after)
+        phone.click("select")
+        phone.expect(r"^work/0\.0: ", "content", after=after)
+        time.sleep(1)
+
+    opened(phone)
+    m = len(relay.requests)
+    reply(phone, "echo hi-$(expr 40 + 2)")
+    wait_for("the output", lambda: "hi-42" in core.pane())
+    time.sleep(1.5)
+    phone.shot("sent")
+    want = b'{"text":"echo hi-$(expr 40 + 2)","brief":true}' if wide else b'{"text":"echo hi-$(expr 40 + 2)"}'
+    check(input_bodies(relay, m) == [want, b'{"key":"Enter"}'], f"posted: {input_bodies(relay, m)}")
+    if not wide:
+        check(not any(l.startswith("Brief") for l in phone.trace()), "the small build has the setting")
+        return
+    # Off in Settings: the box after the three themes.
+    n = len(phone.trace())
+    phone.pick("Settings")
+    phone.expect(r"^Brief on$", "the setting, on", after=n)
+    phone.key(*(["Down"] * 10))  # server, token, width, refresh, three Text entries, three themes, then the box
+    phone.shot("settings")
+    phone.click("select")
+    phone.click("right")  # OK
+    phone.expect(r"^Brief off$", "turned off", after=n)
+    opened(phone, after=n)
+    m = len(relay.requests)
+    reply(phone, "echo second", after=n)
+    wait_for("the second output", lambda: core.pane().count("second") == 2)
+    time.sleep(1.5)
+    check(input_bodies(relay, m) == [b'{"text":"echo second"}', b'{"key":"Enter"}'], f"posted with the setting off: {input_bodies(relay, m)}")
+    phone.close()
+    phone = Phone(run, name, profile, props, home=home)
+    run.cleanups.append(phone.close)
+    opened(phone)
+    m = len(relay.requests)
+    reply(phone, "echo third")
+    wait_for("the third output", lambda: core.pane().count("third") == 2)
+    time.sleep(1.5)
+    check(input_bodies(relay, m) == [b'{"text":"echo third"}', b'{"key":"Enter"}'], f"posted after the restart: {input_bodies(relay, m)}")
+    n = len(phone.trace())
+    phone.pick("Settings")
+    phone.expect(r"^Brief off$", "kept off across the restart", after=n)
+    phone.shot("kept")
+
+
+@test("F55", "The list by project: a directory's panes together inside their host, a pane without a directory last and unmarked; the hub's colour named, a pin followed, in the overlay too",
+      "e2e-ui")
+def f55(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, preview=True, before=project_panes)
+    phone.expect(r"^Panes: .*test-pane-4", "pane list")
+    rows = core.listing(tok)
+    told = {a.rsplit(".", 1)[1]: (f[8], f[12]) for a, f in rows.items()}
+    check(told["0"][0].endswith("/project") and told["3"][0] == told["0"][0] and told["2"][0].endswith("/other") and told["1"] == ("", ""),
+          f"the hub's directories: {told}")
+    check(told["0"][1] in COLOURS and told["2"][1] in COLOURS, f"the hub's colours: {told}")
+    if profile == "midp1":
+        check(panes_shown(phone) == ["* " + l for l in LISTED], f"the small build's rows: {panes_shown(phone)!r}")
+        check(not any(l.startswith("Hues:") for l in phone.trace()), "the small build traced colours")
+        phone.shot("listing-order")
+        return
+    want = ["* test-pane /project (bash)", "* test-pane-4 /project (bash)", "* test-pane-3 /other (bash)", "* test-pane-2 (bash)"]
+    check(panes_shown(phone) == want, f"rows: {panes_shown(phone)!r}")
+    hues = [l for l in phone.trace() if l.startswith("Hues:")][-1]
+    check(hues == f"Hues: {told['0'][1]} {told['0'][1]} {told['2'][1]} -", f"colours: {hues!r}, the hub's {told}")
+    phone.shot("projects")
+    # The owner pins the project's colour from another client, and takes the other directory's away.
+    pin = "mint" if told["0"][1] != "mint" else "pink"
+    status, data = core.put(tok, "/v1/colours", {"colours": {told["0"][0]: pin, told["2"][0]: "none"}, "rev": 0})
+    check(status == 200, f"the pin: {status} {data[:120]}")
+    time.sleep(1.2)
+    n = len(phone.trace())
+    phone.click("right")  # Refresh
+    phone.expect(r"^Panes: .*test-pane-4", "the list again", after=n)
+    check(panes_shown(phone) == want, f"rows after the pin: {panes_shown(phone)!r}")
+    hues = [l for l in phone.trace()[n:] if l.startswith("Hues:")][-1]
+    check(hues == f"Hues: {pin} {pin} - -", f"colours after the pin: {hues!r}")
+    phone.shot("pinned")
+    # The second row is the project's other pane, the listing's fourth: the row opens the pane it names.
+    phone.key("Down")
+    phone.click("select")
+    phone.expect(r"^View " + HOST + r"/work/0\.3 writable", "the project's second pane")
+    phone.expect(r"^work/0\.3: ", "its rows")
+    phone.click("pound")
+    phone.expect(r"^Info on: > test-pane-4 /project \(bash\) hue " + pin + "$", "the overlay names the colour")
+    time.sleep(1)
+    phone.shot("overlay")
+    check(not any(r["method"] == "POST" for r in relay.requests), f"something was posted: {[r['path'] for r in relay.requests]}")
+
+
+COLOURS = ["gold", "lemon", "lime", "green", "mint", "cyan", "azure", "blue", "violet", "magenta", "pink", "tan"]
+
+
+@test("F56", "A turn that ended: the waiting mark, then the quiet one once the notice was seen; nothing in the inbox; a shell unmarked; a hub without the column as before",
+      "e2e-ui")
+def f56(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, says_claude=True)
+    wide = profile == "midp2"
+    name_ = "Claude · test-pane" if wide else "test-pane (claude)"
+    phone.expect(r"^Panes: .*test-pane", "pane list")
+
+    def listed(what):
+        time.sleep(1.2)  # the hub lists from a one-second cache
+        n = len(phone.trace())
+        phone.click("right")  # Refresh
+        phone.expect(r"^Panes: .*test-pane", what, after=n)
+        return panes_shown(phone)
+
+    core.notify("done", "finished")
+    check(listed("waiting") == ["*v" + name_], f"a pane that waits: {panes_shown(phone)!r}")
+    phone.shot("waiting")
+    # The owner looks: a key into the pane clears the attention and leaves the turn's end.
+    status, data = core.post(tok, f"/v1/panes/{HOST}/work/0.0/input", {"key": "Escape"})
+    check(status == 204, f"the key: {status}")
+    rows = listed("quiet")
+    f = core.listing(tok)[f"{HOST}/work/0.0"]
+    check(f[4] == "" and f[11].isdigit(), f"the hub's row: kind {f[4]!r}, done_at {f[11]!r}")
+    check(rows == [("*." if wide else "* ") + name_], f"a turn that ended: {rows!r}")
+    check(core.waiting(tok) == [], f"the inbox: {core.waiting(tok)}")
+    phone.shot("quiet")
+    if wide:
+        # The list alone says it: the overlay has no mark.
+        phone.click("select")
+        phone.expect(r"^work/0\.0: ", "content")
+        phone.click("pound")
+        phone.expect(r"^Info on: > Claude · test-pane$", "the overlay without the mark")
+        n = len(phone.trace())
+        phone.pick("Back")
+        phone.expect(r"^Panes: .*test-pane", "the list", after=n)
+    # The same column on a shell's row says nothing.
+    relay.says_claude = False
+    check(listed("a shell") == ["* test-pane (bash)"], f"a shell: {panes_shown(phone)!r}")
+    # A hub before the column ends the row at the pane's id.
+    relay.says_claude = True
+    relay.cut = 11
+    check(listed("an older hub") == ["* " + name_], f"an older hub: {panes_shown(phone)!r}")
+    relay.cut = 0
+    check(listed("the column back") == [("*." if wide else "* ") + name_], f"the column back: {panes_shown(phone)!r}")
+    # The CLI works again: the hub takes the time away.
+    core.notify("working")
+    check(listed("working") == ["* " + name_], f"working: {panes_shown(phone)!r}")
+    check(not any(r["method"] == "POST" for r in relay.requests), f"the phone posted: {[r['path'] for r in relay.requests]}")
+
+
+def other_pane(core):
+    """A second pane in another directory under the root."""
+    (core.preview / "other").mkdir()
+    core.tmux_cmd("split-window", "-t", "work:0.0", "-c", str(core.preview / "other"), "bash --norc --noprofile")
+    core.tmux_cmd("select-pane", "-t", "work:0.1", "-T", "test-pane-2")
+    core.tmux_cmd("select-pane", "-t", "work:0.0")
+    core.cli("expose", "--tmux-name", core.tmux, "-t", "work:0.1", "--write")
+
+
+@test("F57", "+ pane asks where and what: another directory with Claude, home with the shell, here; each body, and each pane where it was asked for",
+      "e2e-ui", profiles=("midp2",))
+def f57(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, preview=True, home=True, starters=("claude", "codex"), before=other_pane)
+    phone.expect(r"^Panes: .*test-pane-2", "the list")
+    flags = core.get(tok, "/v1/hosts")[1].split("\t")[2].strip().split("|")
+    check("cwd" in flags and "home" in flags and flags[-1] == "start=claude,codex", f"the host's flags: {flags}")
+    project, other, home = str(core.preview / "project"), str(core.preview / "other"), str(core.dir / "home")
+
+    def path_of(address):
+        return core.tmux_cmd("display-message", "-p", "-t", address.replace("/", ":", 1), "#{pane_current_path}")
+
+    def made(n):
+        view = phone.expect(r"^View " + HOST + r"/work/0\.\d writable", "the new pane opened", after=n)
+        return view.split()[1].split("/", 1)[1]
+
+    # Another directory, with Claude, below.
+    phone.pick_list("+ pane", PANES_MENU_SPLIT)
+    phone.expect(r"^Where Here \S*/project\|\S*/other\|Home$", "where")
+    phone.shot("where")
+    phone.key("Down")
+    phone.click("select")
+    phone.expect(r"^What Shell\|Claude\|Codex$", "what")
+    phone.shot("what")
+    phone.key("Down")
+    phone.click("select")
+    phone.expect(r"^Confirm New pane in \S*/other with Claude beside test-pane /project \(bash\)\?$", "the question")
+    phone.shot("confirm")
+    phone.key("Down")  # Below
+    n = len(phone.trace())
+    phone.click("select")
+    phone.expect(r"^Split 201$", "made", after=n)
+    check(splits(relay) == [('{"direction":"v","dir":"' + other + '","start":"claude"}').encode()], f"the split: {splits(relay)}")
+    first = made(n)
+    wait_for("the stand-in started there", lambda: f"stand-in claude at {other}" in core.tmux_cmd("capture-pane", "-p", "-t", first.replace("/", ":", 1)))
+    phone.shot("claude")
+    # Home, with the shell. The cursor is on the pane just made, which stands in the other directory.
+    time.sleep(2.5)  # one creation in two seconds
+    n = len(phone.trace())
+    phone.pick("Back")
+    phone.expect(r"^Panes: ", "the list", after=n)
+    m = len(relay.requests)
+    phone.pick_list("+ pane", PANES_MENU_SPLIT)
+    phone.expect(r"^Where Here \S*/other\|\S*/project\|Home$", "where, from the other directory", after=n)
+    phone.key("Down", "Down")
+    phone.click("select")  # Home
+    phone.expect(r"^What Shell\|Claude\|Codex$", "what", after=n)
+    phone.click("select")  # Shell
+    phone.expect(r"^Confirm New pane in home beside ", "the question", after=n)
+    n = len(phone.trace())
+    phone.click("select")  # Beside
+    phone.expect(r"^Split 201$", "made", after=n)
+    check(splits(relay, m) == [b'{"direction":"h","home":true}'], f"the split: {splits(relay, m)}")
+    second = made(n)
+    wait_for("the pane at home", lambda: path_of(second) == home)
+    # Here, with the shell: nothing is sent beyond the direction, and Back from a question asks nothing of the host.
+    time.sleep(2.5)
+    n = len(phone.trace())
+    phone.pick("Back")
+    phone.expect(r"^Panes: ", "the list", after=n)
+    m = len(relay.requests)
+    phone.pick_list("+ pane", PANES_MENU_SPLIT)
+    phone.expect(r"^Where Here", "where", after=n)
+    phone.menu(0)  # Back
+    time.sleep(1)
+    check(not splits(relay, m), f"Back from the question split: {splits(relay, m)}")
+    k = len(phone.trace())
+    phone.pick_list("+ pane", PANES_MENU_SPLIT)
+    phone.expect(r"^Where Here", "where again", after=k)
+    phone.click("select")  # Here
+    phone.expect(r"^What Shell\|Claude\|Codex$", "what", after=n)
+    phone.click("select")  # Shell
+    phone.expect(r"^Confirm New pane beside ", "the question as it always was", after=n)
+    n = len(phone.trace())
+    phone.click("select")  # Beside
+    phone.expect(r"^Split 201$", "made", after=n)
+    check(splits(relay, m) == [b'{"direction":"h"}'], f"the split: {splits(relay, m)}")
+    check(pane_count(core) == 5, f"{pane_count(core)} panes, expected the two and three made")
+
+
 def unit_tests(run, results):
     """Java SE tests of the text helpers: what the screens show and what is sent."""
     root = harness.ROOT
@@ -2150,7 +2605,8 @@ def unit_tests(run, results):
     comp = subprocess.run([javac, "-nowarn", "-cp", cp, "-d", str(build), str(root / "src/muxway/Text.java"),
                            str(root / "src/muxway/Api.java"), str(root / "src/muxway/Picture.java"), str(root / "src/muxway/Prefs.java"),
                            str(root / "src/muxway/Trace.java"), str(root / "src/muxway/Lens.java"), str(root / "src/muxway/Talk.java"),
-                           str(root / "src/muxway/ClaudeCode.java"), str(root / "profiles/midp2/muxway/Ui.java"),
+                           str(root / "src/muxway/ClaudeCode.java"), str(root / "src/muxway/Theme.java"), str(root / "src/muxway/Commands.java"),
+                           str(root / "profiles/midp2/muxway/Ui.java"),
                            str(root / "tests/unit/UnitTest.java")], capture_output=True, text=True)
     out = comp.stdout + comp.stderr
     if comp.returncode == 0:

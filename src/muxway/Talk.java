@@ -95,6 +95,35 @@ final class Talk {
         return out;
     }
 
+    /**
+     * The rows of one host by project: listing order, the rows of one
+     * directory one after another behind the directory's first, the rows
+     * without a directory (an empty string) last.
+     */
+    static int[] projects(String[] dir) {
+        int n = dir.length;
+        int[] out = new int[n];
+        boolean[] done = new boolean[n];
+        int p = 0;
+        for (int i = 0; i < n; i++) {
+            if (done[i] || dir[i].length() == 0) {
+                continue;
+            }
+            for (int j = i; j < n; j++) {
+                if (!done[j] && dir[j].equals(dir[i])) {
+                    out[p++] = j;
+                    done[j] = true;
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!done[i]) {
+                out[p++] = i;
+            }
+        }
+        return out;
+    }
+
     /** The frame's edge at a position of the order: [ a group's first row, ] its last, | between, a space outside. */
     static char edge(int[] group, int[] order, int p) {
         int g = group[order[p]];

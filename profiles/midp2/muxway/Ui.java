@@ -52,6 +52,19 @@ final class Ui {
     // measured, and in the trace, where a test can. A wide screen is the reason it is worth saying.
     static final boolean GRID = true;
 
+    // Brief answers: a text to an AI CLI carries the wish for a short answer, by a setting, on a host that takes it.
+    static final boolean BRIEF = true;
+
+    // The list by project inside a host, and the directory's colour the hub names, as a bar on the row
+    // and in the overlay.
+    static final boolean PROJECTS = true;
+
+    // The quiet mark of an AI CLI whose turn ended, from the listing's done_at column.
+    static final boolean DONE = true;
+
+    // + pane asks where the pane starts and what it begins with, where the host's flags say it takes that.
+    static final boolean WHERE = true;
+
     private Ui() {
     }
 }
