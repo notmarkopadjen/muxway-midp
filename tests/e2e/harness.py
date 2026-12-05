@@ -89,9 +89,15 @@ class Core:
             raise RuntimeError(f"muxway {' '.join(args[:3])}: {out.stderr.strip()}")
         return out.stdout.strip()
 
-    def spawn(self, name, *args):
+    def spawn(self, name, *args, env=None):
         log = open(self.logs / f"{name}.log", "a")
-        self.procs[name] = subprocess.Popen([str(self.bin), *args], stdout=log, stderr=log)
+        self.procs[name] = subprocess.Popen([str(self.bin), *args], stdout=log, stderr=log, env=env)
+
+    def agent_env(self):
+        """An agent's own HOME and PATH, the run's and nobody's: the agent offers home where it finds
+        one and lists the AI CLIs on its PATH and under its home, and neither may be those of the
+        machine the suite runs on. The home is there only for a test that asks for it."""
+        return {"HOME": str(self.dir / "home"), "PATH": os.pathsep.join(([str(self.bin_dir)] if self.bin_dir else []) + ["/usr/bin", "/bin"])}
 
     def stop(self, name):
         p = self.procs.pop(name, None)
@@ -107,9 +113,20 @@ class Core:
         return subprocess.run(["tmux", "-L", self.tmux, *args], capture_output=True, text=True, timeout=10,
                               cwd=self.preview / "project" if self.preview else None).stdout.strip()
 
-    def start(self, expose="--write", inbox=False, preview=False, sessions=False, close=False):
+    def start(self, expose="--write", inbox=False, preview=False, sessions=False, close=False, home=False, starters=()):
         """preview: the agent gets a preview root and the shell starts in a project folder under it;
-        sessions and close: the agent's --allow-sessions and --allow-close."""
+        sessions and close: the agent's --allow-sessions and --allow-close; home: the agent's user
+        has a home directory, so a split may start there; starters: stand-ins of these AI CLIs on
+        the PATH of the agent and of the panes it makes, each saying its name and where it runs."""
+        self.bin_dir = None
+        if home:
+            (self.dir / "home").mkdir()
+        if starters:
+            self.bin_dir = self.dir / "bin"
+            self.bin_dir.mkdir(mode=0o700)
+            for cli in starters:
+                (self.bin_dir / cli).write_text('#!/bin/sh\necho "stand-in $(basename "$0") at $PWD"\nexec sleep 600\n')
+                (self.bin_dir / cli).chmod(0o700)
         self.inbox = self.dir / "inbox" if inbox else None
         self.preview = self.dir / "roots" if preview else None
         self.sessions, self.closes = sessions, close
@@ -121,6 +138,9 @@ class Core:
             where = ["-c", str(self.preview / "project")]
         self.tmux_cmd("-f", "/dev/null", "new-session", "-d", "-s", "work", "-n", "shell", "-x", "80", "-y", "24", *where, shell)
         self.tmux_cmd("select-pane", "-t", "work:0.0", "-T", "test-pane")
+        if self.bin_dir:
+            # A pane the agent makes has the suite's bare shell with the stand-ins on its PATH.
+            self.tmux_cmd("set-option", "-g", "default-command", shell.replace("PATH=", f"PATH={self.bin_dir}:", 1))
         # A pane the hub makes would be titled with this machine's name by tmux: never that in a log.
         self.tmux_cmd("set-hook", "-g", "after-new-session", "select-pane -T new-pane")
         self.tmux_cmd("set-hook", "-g", "after-split-window", "select-pane -T split-pane")
@@ -144,7 +164,7 @@ class Core:
             args.append("--allow-sessions")
         if self.closes:
             args.append("--allow-close")
-        self.spawn("agent", *args)
+        self.spawn("agent", *args, env=self.agent_env())
         wait_for("agent online", lambda: f"{HOST}\tonline" in self.cli("hub", "agents", "--dir", str(self.dir / "hub")))
 
     def add_host(self, name, expose=False):
@@ -155,7 +175,7 @@ class Core:
         subprocess.run(["tmux", "-L", tmux, "-f", "/dev/null", "new-session", "-d", "-s", "work", "-x", "80", "-y", "24",
                         "env -i PATH=/usr/bin:/bin TERM=xterm PS1='$ ' bash --norc --noprofile"], check=True, timeout=10)
         subprocess.run(["tmux", "-L", tmux, "select-pane", "-t", "work:0.0", "-T", f"{name}-pane"], check=True, timeout=10)
-        self.spawn(f"agent-{name}", "agent", "run", "--dir", str(self.dir / f"agent-{name}"), "--tmux-name", tmux)
+        self.spawn(f"agent-{name}", "agent", "run", "--dir", str(self.dir / f"agent-{name}"), "--tmux-name", tmux, env=self.agent_env())
         wait_for(f"{name} online", lambda: f"{name}\tonline" in self.cli("hub", "agents", "--dir", str(self.dir / "hub")))
         if expose:
             self.cli("expose", "--tmux-name", tmux, "-t", "work:0.0", "--write")
@@ -220,6 +240,22 @@ class Core:
         data = r.read()
         c.close()
         return r.status, data
+
+    def put(self, tok, path, body):
+        """A JSON write as the web makes it, under the token."""
+        c = http.client.HTTPConnection(self.url.replace("http://", ""), timeout=10)
+        c.request("PUT", path, body=json.dumps(body), headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, data
+
+    def listing(self, tok):
+        """The hub's own text listing of the panes, as rows of columns, by address."""
+        status, body = self.get(tok, "/v1/panes")
+        if status != 200:
+            raise RuntimeError(f"listing: {status}")
+        return {row.split("\t")[0]: row.split("\t") for row in body.split("\n") if row}
 
     def desk(self, tok, desk):
         """Writes the desk as the web or Android does: PUT /v1/desk under the token."""
@@ -308,6 +344,13 @@ class Relay:
         self.hosts_flags = {}
         self.pending = {}
         self.replied = {}
+        # Cells of the pane listing set on the way through, {(address, column index): value}: columns a
+        # hub never writes, for the tests that forge them. cut: the listing's rows end after that many
+        # columns, as a hub before them writes it. refuse_brief: a text with the wish for a brief
+        # answer is refused as a hub before the field refuses it, and never reaches the hub.
+        self.cells = {}
+        self.cut = 0
+        self.refuse_brief = False
         # late mode: the first read of the first pane is held this long, then answered with marked rows.
         self.late = 60
         self.held = False
@@ -388,6 +431,8 @@ class Relay:
                 if relay.mode in ("old-hub", "wap") and is_input:
                     # A hub older than the screen on an input: read=1 never reaches it, so it answers 204.
                     path = path.replace("?read=1&", "?").replace("?read=1", "")
+                if relay.refuse_brief and is_input and b'"brief"' in body:
+                    return self.reply(400, b'{"error":"bad_json"}\n', {"Content-Type": "application/json"})
                 c = http.client.HTTPConnection(relay.hub, timeout=20)
                 c.request(self.command, path, body=body or None, headers=headers)
                 r = c.getresponse()
@@ -440,6 +485,11 @@ class Relay:
                     data = relay.flags(data)
                 if relay.pending and where in ("/v1/panes", "/v1/inbox"):
                     data = set_column(data, 9 if where == "/v1/panes" else 5, lambda f: relay.pending.get(f[0], ""))
+                if relay.cut and where == "/v1/panes":
+                    data = ("\n".join("\t".join(row.split("\t")[:relay.cut]) for row in data.decode("latin-1").split("\n") if row) + "\n").encode("latin-1")
+                if relay.cells and where == "/v1/panes":
+                    for index in sorted({i for _, i in relay.cells}):
+                        data = set_column(data, index, lambda f: relay.cells.get((f[0], index), f[index]))
                 if relay.replied and where.endswith("/mail"):
                     data = set_column(data, 6, lambda f: relay.replied.get(f[0], ""))
                 if relay.mode == "talk-across" and where == "/v1/panes":
