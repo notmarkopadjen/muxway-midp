@@ -77,7 +77,17 @@ little, and does it on purpose:
   [messages](docs/features/messages.md).
 - **New panes** (MIDP 2.0 build): `+ session` and `+ pane` on the
   list's menu, Close on a pane's, where the host allows them, each behind
-  a box or a confirm list. See [new panes](docs/features/new-panes.md).
+  a box or a confirm list; `+ pane` asks where the pane starts (here,
+  another of the host's directories, home) and which installed AI CLI
+  it begins with. See [new panes](docs/features/new-panes.md).
+- **Projects** (MIDP 2.0 build): inside a host the list keeps the panes
+  of one directory together, and a pane carries its directory's colour,
+  the owner's pin included, as a bar on its row and in the overlay; an
+  AI CLI whose turn ended keeps a quiet `.` on its row. See
+  [the pane view](docs/features/pane-view.md#by-project-and-the-directorys-colour).
+- **Brief answers** (MIDP 2.0 build): a text sent to a pane that runs
+  an AI CLI asks for a short answer, by a setting that is on by
+  default. See [brief answers](docs/features/brief-answers.md).
 - **The pane view** (MIDP 2.0 build): left and right open the previous
   and the next pane, a Commands list sends a program's starters with
   Enter, the overlay says what the pane waits for and `read-only`, and
@@ -114,6 +124,7 @@ under 30 KiB.
 - [The desk, the view every client shares](docs/features/desk.md)
 - [Messages and mail](docs/features/messages.md)
 - [New panes and sessions, and closing a pane](docs/features/new-panes.md)
+- [Brief answers](docs/features/brief-answers.md)
 - [Running a relay](docs/features/relay.md)
 - [Architecture](docs/ARCHITECTURE.md)
 

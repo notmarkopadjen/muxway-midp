@@ -215,6 +215,33 @@ final class Api {
         return out.append("\"}").toString();
     }
 
+    /** The input call's text; with brief, the wish for a short answer beside it. Only a text ever carries it. */
+    static String text(String s, boolean brief) {
+        String body = json("text", s);
+        return brief ? body.substring(0, body.length() - 1) + ",\"brief\":true}" : body;
+    }
+
+    /**
+     * The split call's body: the direction, then where the pane starts,
+     * a directory or home and never both (home wins nothing: a body with
+     * a directory names no home), then the AI CLI it begins with. Null,
+     * false and null give the body of a plain split.
+     */
+    static String split(String direction, String dir, boolean home, String start) {
+        String body = "{\"direction\":\"" + direction + "\"";
+        if (dir != null) {
+            String d = json("dir", dir);
+            body += "," + d.substring(1, d.length() - 1);
+        } else if (home) {
+            body += ",\"home\":true";
+        }
+        if (start != null) {
+            String s = json("start", start);
+            body += "," + s.substring(1, s.length() - 1);
+        }
+        return body + "}";
+    }
+
     static String key(String name) {
         return "{\"key\":\"" + name + "\"}";
     }

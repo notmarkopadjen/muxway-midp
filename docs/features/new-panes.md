@@ -35,6 +35,62 @@ read-only row *Pick a writable pane first.* The pick posts
 pane's address; on `201` the list is read again and the new pane
 opens. *The window is full.* is the hub's `409`.
 
+### Where the pane starts, and what it begins with
+
+Starting an AI CLI in a project is the likely reason to make a pane
+from a phone, so before the confirmation `+ pane` asks, where the
+host's flags say it takes an answer (the third column of `GET
+/v1/hosts`: `cwd`, `home`, and last `start=claude,codex`, the AI CLIs
+the host's agent found installed):
+
+1. **New pane starts**, a list:
+   - **Here**, with the folder of the pane under the cursor when the
+     phone was told it. Nothing is sent for it: the host starts the
+     pane where the pane it splits stands, as it always did (the
+     window's active pane when the token may type into it, which need
+     not be the row under the cursor).
+   - the host's **other directories**, at most seven, each once, in the
+     list's order, each behind the bar of its colour (see [the
+     list](pane-view.md#by-project-and-the-directorys-colour)), a long
+     path cut to its end after two dots. They are the directories the
+     list holds for that host's panes, which the hub tells a writer
+     and nobody else; the phone has no directory listing and no box to
+     type a path in. On a host that lists `cwd`.
+   - **Home**, the home directory of the user the host's agent runs
+     as: a word, never a path, and the phone is not told where it is.
+     On a host that lists `home`.
+2. **Begins with**, a second list, only where the host names starters:
+   **Shell**, then the installed ones by name (Claude, Codex,
+   Antigravity, Gemini, Copilot, OpenCode) in the host's order. A word
+   after `start=` that is not one of the protocol's six is dropped.
+3. The confirmation as before, its question saying what was picked:
+   *New pane in ../src/other with Claude beside review?*
+
+A host with nothing to ask (neither flag, or `cwd` with no other
+directory and no `home`, and no starters) confirms at once, as before.
+*Back* on either list returns to the panes and asks nothing of the
+host. Nothing is remembered: every `+ pane` starts from *Here* and
+*Shell*.
+
+| Pick | Body |
+|---|---|
+| Here, Shell | `{"direction":"h"}` |
+| a directory, Claude | `{"direction":"v","dir":"/home/alice/src/other","start":"claude"}` |
+| Home, Shell | `{"direction":"h","home":true}` |
+| Home, Codex | `{"direction":"h","home":true,"start":"codex"}` |
+
+`dir` and `home` are one pick and never travel together. The host
+resolves a `dir` under its preview roots and its agent types the
+starter's word and Enter into the new pane itself; a directory the
+roots do not cover, a host without a home, a CLI it has not got are
+the hub's `400`: *The host refused it. Nothing was made.*
+
+On the Latin-1 and ASCII Text settings the hub has rewritten the
+directory column for the charset. The row shows exactly the text that
+is sent; a path with a letter outside the charset is then not the
+host's path, and the host refuses it or, where the rewritten path
+exists under a root, starts the pane in the directory the row named.
+
 ## Close
 
 **Close** on a writable pane's menu, on a host whose agent runs with
@@ -72,23 +128,54 @@ stateDiagram-v2
     Panes --> Session: + session on the menu, the host of the row under the cursor
     Session --> Pane: Start, 201, the list read again, the first pane opened
     Session --> Panes: Back, or a name refused on the phone
-    Panes --> Confirm: + pane on the menu, a writable row under the cursor
+    Panes --> Where: + pane, the host lists cwd with another directory, or home
+    Panes --> What: + pane, nothing to ask about where, the host names starters
+    Panes --> Confirm: + pane on a writable row, nothing to ask
+    Where --> What: a pick, the host names starters
+    Where --> Confirm: a pick, no starters
+    What --> Confirm: Shell or an AI CLI
+    Where --> Panes: Back
+    What --> Panes: Back
     Pane --> Confirm: Close
     Confirm --> Pane: Beside or Below, 201, the new pane opened
-    Confirm --> Panes: Cancel; Close, 204, the list read again; Keep back to the pane
+    Confirm --> Panes: Cancel, or a refusal in words; Close, 204, the list read again; Keep back to the pane
+```
+
+```mermaid
+sequenceDiagram
+    participant P as Phone (MIDP 2.0)
+    participant R as Relay
+    participant H as Hub
+    participant A as Host agent
+    P->>R: GET /v1/hosts
+    R-->>P: alice-laptop TAB online TAB ...|cwd|home|...|start=claude,codex
+    P->>R: GET /v1/panes
+    R-->>P: rows, the ninth column each pane's directory
+    Note over P: + pane: New pane starts (Here, /src/other, Home), Begins with (Shell, Claude, Codex), Beside or Below
+    P->>R: POST /v1/windows/alice-laptop/work/0/panes {"direction":"v","dir":"/home/alice/src/other","start":"claude"}
+    R->>H: the same
+    H->>A: split, path, start
+    Note over A: resolves the path under its preview roots, makes the pane, types "claude" and Enter itself
+    A-->>H: the new pane
+    H-->>R: 201 {"pane": {"address": "alice-laptop/work/0.2", ...}}
+    R-->>P: 201
+    Note over P: the list read again, the new pane opened
 ```
 
 ## The MIDP 1.0 build
 
 None of this: the small build reads the hosts call for the offline
-hosts only and ignores any further column (`Ui.HOSTS` is false there).
+hosts only and ignores any further column (`Ui.HOSTS` is false there,
+and `Ui.WHERE` with it).
 
 ## The relay
 
 A relay forwards three more paths for this: `POST
 /v1/hosts/{host}/sessions`, `POST
 /v1/windows/{host}/{session}/{window}/panes` and `POST
-/v1/panes/{address}/close`. See [running a relay](relay.md).
+/v1/panes/{address}/close`. See [running a relay](relay.md). A relay
+that lists the fields it lets through adds `dir`, `home` and `start`
+under the second.
 
 ## Security considerations
 
@@ -112,6 +199,20 @@ A relay forwards three more paths for this: `POST
   The menu offers `+ session` and `+ pane` while any host or row allows
   them; the pick is checked against the row under the cursor, and the
   hub checks again.
+- Where a pane starts and what it begins with are picks, never typed
+  text: a directory is one the listing told this token (the hub tells
+  a writer only, under a preview root the owner named), checked on the
+  phone against the shape the hub asks (absolute, no empty, `.` or
+  `..` segment, no trailing slash, 1024 bytes) and sent as a JSON
+  string; home is a boolean; a starter is one of six fixed words, and
+  a word of the flags column that is not one of them is never shown or
+  sent. The agent resolves the directory under its roots and types the
+  starter itself, so nothing the phone wrote reaches the new pane. A
+  relay that invents `cwd`, `home` or a starter makes the phone offer
+  a pick the hub refuses with `400`: the refusal is said and nothing is
+  made (S39). Each field is offered, and so sent, only where the
+  host's flags name it; a hub before them gets the body it always got.
+  The split is still confirmed.
 - The hub rate-limits creations and closes to one per two seconds per
   principal; the phone shows *Too many tries.*
 - The hub and the host audit every one; nothing is logged on the

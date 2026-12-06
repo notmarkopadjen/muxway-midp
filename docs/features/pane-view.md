@@ -90,9 +90,69 @@ A group's rows are kept together within their host: a group across two
 hosts is framed under each, a row whose partners are all on another
 host wearing `[` alone.
 
+### By project, and the directory's colour
+
+On the MIDP 2.0 build the rows of a host are **organised by project**,
+as on every client (the core's
+[guideline](https://github.com/notmarkopadjen/muxway/blob/main/docs/ui-guideline.md),
+§1.3 and §1.5): the panes of one directory stand together, in the
+listing's order, each directory's panes pulled up behind its first, and
+the panes without a directory come last. The directory is the exact
+path of the listing's `cwd` column, so two subdirectories of one
+repository are two projects, and the grouping never crosses a host.
+There is no heading: a screen of a dozen rows has none to spare, and
+the host's line stays the only one.
+
+A pane **carries its directory's colour**, which the hub names in the
+listing's last column, `colour`: one of the twelve names of the
+guideline's table, the owner's pin already applied, `none` where the
+owner took the colour away, empty for a row without a directory. The
+phone does not work the colour out: its directory column is rewritten
+for its charset, and the formula runs over the path's own bytes. A
+name that is not one of the twelve draws nothing.
+
+The list is the phone's own `List`, whose text has one colour, so the
+colour is the row's image: a bar three pixels wide in the hue, as high
+as the phone's font, before the row; a row without a colour has an
+empty one while any row has a colour, so the names stay in a column.
+The phone's own ground picks the set, the dark themes' hues on a dark
+list and paper's on a light one. The colour is never the only sign:
+the folder is in the row. In the pane view's overlay the same bar
+leads the top row, on the theme's ground and in the theme's set.
+
+```
+= alice-laptop online
+▌* Claude /muxway · fixing the build
+▌* review /muxway · Claude
+▌* work/0.3 /app (bash)          (another hue)
+ * work/0.1 (bash)               (no directory: last, no bar)
+```
+
 ```mermaid
 flowchart LR
-    R["address TAB mode TAB command TAB title TAB kind TAB mail TAB talk TAB alias TAB cwd TAB pending"] --> L{alias?}
+    L["a host's rows, listing order"] --> D["one directory's rows together,<br/>behind the directory's first row"]
+    D --> N["rows without a directory last"]
+    N --> T["a talk group's rows together,<br/>behind its first row, edge column"]
+    T --> S["the row: hue bar, edge, write mark, kind mark, name"]
+```
+
+A talk group is applied after the projects, because its frame needs
+its rows adjacent: where the two disagree the talk group keeps its
+rows together for the ten minutes it lasts, and the colour ties a row
+it pulled away back to its project.
+
+A row counts as having a directory only when the hub wrote the colour
+column with it: a hub before 2026-12-05 ends the row at the pane's id,
+and the list is then as it was, in the hub's order and without bars. A
+read-only token is told no directory and no colour, and sees neither
+group nor bar. The 1.0 build has neither (`Ui.PROJECTS` is false): the
+guideline gives it the entry's letter, `a` to `l`, where the bytes
+allow, and with 17 bytes left under the cap the twelve names do not
+fit.
+
+```mermaid
+flowchart LR
+    R["address TAB mode TAB command TAB title TAB kind TAB mail TAB talk TAB alias TAB cwd TAB pending TAB pane_id TAB done_at TAB colour"] --> L{alias?}
     L -- yes --> N1["alias"]
     L -- no --> A{a harness?<br/>(MIDP 2.0)}
     A -- yes --> N4["Claude, Codex, ..."]
@@ -105,7 +165,7 @@ flowchart LR
     N3 --> F
     F --> S["+ · harness (an alias on a harness) + · title (MIDP 2.0, where the title says something)"]
     S --> C["+ (command), unless a harness"]
-    C --> M["mark from mode: '*' or ' ', then from kind: '? ! z v', 'zz ' for later (+ what waits under it, MIDP 2.0), or ' '"]
+    C --> M["mark from mode: '*' or ' ', then from kind: '? ! z v', 'zz ' for later (+ what waits under it, MIDP 2.0), '.' for a turn that ended (done_at, an AI CLI, MIDP 2.0), or ' '"]
 ```
 
 ### The states
@@ -123,6 +183,7 @@ state:
 | State | List row | Pane view |
 |---|---|---|
 | waiting | the kind's character after the write mark, `?` `!` `z` `v`; the [inbox](inbox.md) says what for | drawn as it is; `9` opens the inbox |
+| done | `.` after the write mark, on the 2.0 build: an AI CLI's turn ended and the pane calls no more (see below) | plain; the overlay has no mark for it |
 | working | plain: no glyph, no word. The hub's `working` event clears the pane's attention and the listing's `kind` column is empty, and the screen moves | plain |
 | quiet | plain | plain |
 | [later](later.md) | `zz` where the kind's character goes, the hub's order kept; what waits underneath after it on the 2.0 build (`zz !`) | plain; the overlay reads `> zz name`, the name in italics (MIDP 2.0); *Later* and *Wake* on the menu (MIDP 2.0) |
@@ -132,13 +193,41 @@ tells them apart. A mark for working would need the listing to carry
 the state, which it does not, and a word would cost six of sixteen
 columns: the owner left it out (plan of 2026-11-03).
 
+**A turn that ended** keeps a quiet mark (the core's
+[notifications](https://github.com/notmarkopadjen/muxway/blob/main/docs/features/notifications.md#a-turn-that-ended)).
+A notice looked at is not a turn answered: a key into the pane clears
+what the pane waited with, and the AI CLI still stands at the end of
+its turn. The hub's listing carries when that was in its `done_at`
+column until the CLI works again. On the 2.0 build a row whose program
+is an AI CLI as the list names one, whose `kind` is empty and whose
+`done_at` is a time (one to twelve digits; anything else is taken as
+empty) shows `.` where a waiting pane has its character:
+
+```
+*vClaude /muxway · fixing the build     waits: its turn ended, nobody looked yet
+*.Claude /app · tests                   its turn ended, the notice was seen
+* Claude /web · docs                    working, or quiet
+```
+
+It calls for nothing: no inbox entry, no alert, no vibration, and the
+overlay does not show it. The other clients draw the same check plain
+where the waiting one is lit; a `List` row has no plain and lit, so
+here the quiet mark is a smaller character than the `v` that calls. A
+shell's row with the column set shows nothing, a hub before the column
+(2026-12-05) lists as before, and the 1.0 build has no mark for it
+(`Ui.DONE` is false: it does not name the AI CLIs, which costs more
+bytes than the cap has left).
+
 ```mermaid
 stateDiagram-v2
     [*] --> quiet
     quiet --> waiting: kind in the listing
-    waiting --> quiet: working event, an answer, or the pane read
+    waiting --> quiet: working event, or an answer
+    waiting --> done: the notice was seen, done_at stays (MIDP 2.0)
+    done --> quiet: the CLI works again, done_at goes
     note right of quiet: row plain, working looks like quiet
     note right of waiting: the kind's character after the mark
+    note right of done: a dot after the mark, on an AI CLI's row
 ```
 
 ## The screen
@@ -342,8 +431,10 @@ stateDiagram-v2
 
 ## Overlay
 
-`#` draws two inverted rows over the pane: the top one with `>` for a
-writable pane, then on the MIDP 2.0 build what the pane waits for as the
+`#` draws two inverted rows over the pane: the top one, on the MIDP 2.0
+build, led by a bar in the colour of the pane's directory where it has
+one (see [by project](#by-project-and-the-directorys-colour)), with
+`>` for a writable pane, then on the MIDP 2.0 build what the pane waits for as the
 list marked it (`?` `!` `z` `v`, `zz` for a pane parked for
 [later](later.md), `zz !` with what waits under it), and the pane's
 name as the list showed it (in the phone's italic face while the pane is
@@ -451,3 +542,16 @@ the hub gives it to a writer of the pane under a preview root the owner
 named and to nobody else, the phone shows its last segment as text and
 never asks for the directory. The end-to-end suite has these cases
 (S09, S22, S23).
+
+The colour and the turn's end are two more columns that come through
+the relay. A colour is matched against the twelve names and anything
+else draws nothing: no name, however long, reaches the screen, since
+the colour is drawn and never written. `done_at` must be one to twelve
+digits, and it marks a row only where the hub's command column names
+an AI CLI and its kind column is empty; the mark calls for nothing and
+changes no request. A relay that forges either can paint a bar or a
+dot on a row and no more (S37). A path is text here and is never
+interpreted: the rows are ordered by comparing the column as it came,
+and the trace of a test build names colours, never a path beyond the
+folder the row shows. A read-only token is told no directory and no
+colour by the hub, so its list is in the hub's order and bare (S38).

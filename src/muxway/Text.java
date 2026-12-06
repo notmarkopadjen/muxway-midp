@@ -200,6 +200,53 @@ final class Text {
         return (unicode ? "\u2709 " : "M ") + column;
     }
 
+    /** True for a done_at column that says a time: one to twelve digits. Anything else is no time. */
+    static boolean doneAt(String column) {
+        if (column.length() < 1 || column.length() > 12) {
+            return false;
+        }
+        for (int i = 0; i < column.length(); i++) {
+            if (column.charAt(i) < '0' || column.charAt(i) > '9') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True when the row's program is an AI CLI as the list names one: by its command, or Claude's spark on its title. */
+    static boolean ai(String[] f) {
+        return f.length > 2 && harness(f[2].trim(), f.length > 3 && f[3].trim().startsWith("\u2733")).length() > 0;
+    }
+
+    /**
+     * A directory a split may name, by the shape the hub asks: absolute,
+     * no empty, . or .. segment, no trailing slash, no control character,
+     * at most 1024 bytes as UTF-8 (341 characters, three bytes each at
+     * the most here).
+     */
+    static boolean dir(String path) {
+        if (path.length() < 2 || path.length() > 341 || path.charAt(0) != '/' || path.endsWith("/")) {
+            return false;
+        }
+        String[] parts = split(path.substring(1), '/');
+        for (int i = 0; i < parts.length; i++) {
+            if (parts[i].length() == 0 || parts[i].equals(".") || parts[i].equals("..")) {
+                return false;
+            }
+        }
+        return printable(path).equals(path);
+    }
+
+    /** A directory as a list row: whole when short, else its end from a slash on, behind two dots. */
+    static String folder(String path) {
+        if (path.length() <= 28) {
+            return path;
+        }
+        String tail = path.substring(path.length() - 26);
+        int slash = tail.indexOf('/');
+        return ".." + (slash >= 0 ? tail.substring(slash) : tail);
+    }
+
     /** The kind column of a listing as a mark: what the pane waits for, zz once its owner parked it, a space for nothing. */
     static String mark(String kind) {
         if (kind.equals("question")) {

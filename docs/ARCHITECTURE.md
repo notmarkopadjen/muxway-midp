@@ -29,7 +29,7 @@ HTTPS. See [the relay page](features/relay.md).
 | `src/muxway/Api.java` | the protocol calls, limits, error messages |
 | `src/muxway/Prefs.java` | settings, and each pane's view, in the record store |
 | `src/muxway/Text.java` | string helpers CLDC 1.0 lacks, filters for screen and input |
-| `src/muxway/Inbox.java`, `Talk.java`, `Mail.java`, `Hosts.java`, `Commands.java`, `Theme.java` | MIDP 2.0 only: the inbox, talk groups, messages and mail, the hosts and their flags, the command lists, the canvas colours; ProGuard drops them from the 1.0 JAR |
+| `src/muxway/Inbox.java`, `Talk.java`, `Mail.java`, `Hosts.java`, `Commands.java`, `Theme.java` | MIDP 2.0 only: the inbox, talk groups and the order by project, messages and mail, the hosts and their flags, the command lists and the starters, the canvas colours and the directories' hues; ProGuard drops them from the 1.0 JAR |
 | `src/muxway/Trace.java` | test-only record of what reaches the screen |
 | `profiles/midp1`, `profiles/midp2` | the few lines that differ per build, and `Files`: the camera and gallery screens on 2.0, nothing on 1.0 |
 | `tools/draw.py` | draws the icon and the wait bar's frames |
@@ -81,7 +81,11 @@ stateDiagram-v2
   as every client does, `* Claude /muxway · fixing the build`); `*` marks
   writable ones, the character after it what the pane waits for (`?` `!`
   `z` `v`, `zz` for a pane parked for [later](features/later.md), `zz !`
-  with what waits under it on the 2.0 build); on the 1.0 build offline
+  with what waits under it on the 2.0 build, which also shows `.` for
+  an AI CLI whose turn ended); on the 2.0 build a host's rows stand
+  by project, each behind a bar in its directory's colour (see [the
+  pane view](features/pane-view.md#by-project-and-the-directorys-colour));
+  on the 1.0 build offline
   hosts follow with `-`, on the 2.0 build a line per host with its state
   heads its rows and offers `+ session` where the host allows it, and
   *Auto* re-reads the list on the timer.
@@ -101,7 +105,9 @@ stateDiagram-v2
   session's name, `POST /v1/hosts/{host}/sessions`; **Confirm** a
   `List` of two or three answers before `POST
   /v1/windows/{host}/{session}/{window}/panes` and `POST
-  /v1/panes/{address}/close`. See [new panes](features/new-panes.md).
+  /v1/panes/{address}/close`; before a split's, where the host's flags
+  say so, a `List` of where the pane starts and one of what it begins
+  with. See [new panes](features/new-panes.md).
   **Desk** on the list's menu reads `GET /v1/desk` and opens the desk's
   focused pane, the first of its panes, or its window's first pane in
   the list, never writing it. See [the desk](features/desk.md).
@@ -189,11 +195,14 @@ What a relay has to pass, and all the app ever asks for:
 - Text mode only: `Accept: text/plain`, and the answers are read as
   `text/plain`. Of the pane listing's columns both builds read `alias`,
   the eighth, and the MIDP 2.0 build also `mail`, `talk`, `cwd`,
-  `pending` and `pane_id`, the sixth, seventh, ninth, tenth and
-  eleventh, where the hub writes them; rows without them list as
-  before. The hosts listing's third
+  `pending`, `pane_id`, `done_at` and `colour`, the sixth, seventh,
+  ninth, tenth, eleventh, twelfth and thirteenth, where the hub writes
+  them; rows without them list as before. The hosts listing's third
   column, the host's flags as words joined by `|`, says where `+
-  session`, Close and Mail are offered (2.0 build); the inbox's sixth
+  session`, Close and Mail are offered, where a text may carry
+  `"brief": true` ([brief answers](features/brief-answers.md)), and
+  what a split may say (`cwd`, `home`, `start=`: `dir`, `home` and
+  `start` in its body) (2.0 build); the inbox's sixth
   column is `pending` and its seventh `pane_id`; the mail row's seventh
   is `replied`. A pane read's `Muxway-Pane` header, the id of the pane
   that answered, is checked against the view's (2.0 build). Every reader

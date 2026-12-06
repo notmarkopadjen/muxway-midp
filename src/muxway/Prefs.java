@@ -18,6 +18,9 @@ final class Prefs {
     String installed = "";
     // The pane canvas's colours: 0 amber, 1 green, 2 paper; MIDP 2.0 build only.
     int theme;
+    // Brief answers turned off: without it a text to an AI CLI asks for a short answer, where the host
+    // takes the wish. Kept as the off switch so a record from before the setting reads as on. MIDP 2.0 build only.
+    boolean noBrief;
 
     private String[] paneAddress = new String[0];
     private int[] paneView = new int[0];
@@ -58,7 +61,7 @@ final class Prefs {
     void read(String record) {
         String[] f = Text.split(record, '\n');
         int version = Text.toInt(f[0], 0);
-        if (f.length < 5 || version < 1 || version > 4) {
+        if (f.length < 5 || version < 1 || version > 5) {
             return;
         }
         server = f[1];
@@ -73,9 +76,13 @@ final class Prefs {
         if (Ui.THEME) {
             theme = version >= 4 && f.length > 7 ? Math.max(0, Math.min(2, Text.toInt(f[7], 0))) : 0;
         }
+        if (Ui.BRIEF) {
+            // On unless a record of this version says off: a record from before the setting has none.
+            noBrief = version >= 5 && f.length > 8 && f[8].equals("0");
+        }
         paneAddress = new String[0];
         paneView = new int[0];
-        for (int i = version >= 4 ? 8 : version >= 3 ? 7 : 6; i < f.length; i++) {
+        for (int i = Ui.BRIEF && version >= 5 ? 9 : version >= 4 ? 8 : version >= 3 ? 7 : 6; i < f.length; i++) {
             String[] p = Text.split(f[i], '\t');
             if (p.length == 2 && p[0].length() > 0) {
                 setView(p[0], Math.max(0, Text.toInt(p[1], 0)));
@@ -84,12 +91,12 @@ final class Prefs {
     }
 
     String record() {
-        // The 2.0 build writes version 4 with the theme; the 1.0 build has none and keeps writing 3.
-        StringBuffer s = new StringBuffer(Ui.THEME ? "4\n" : "3\n");
+        // The 2.0 build writes version 5 with the theme and brief answers; the 1.0 build has neither and keeps writing 3.
+        StringBuffer s = new StringBuffer(Ui.THEME ? "5\n" : "3\n");
         s.append(server).append('\n').append(token).append('\n').append(width).append('\n');
         s.append(refresh).append('\n').append(text).append('\n').append(installed);
         if (Ui.THEME) {
-            s.append('\n').append(theme);
+            s.append('\n').append(theme).append('\n').append(noBrief ? 0 : 1);
         }
         for (int i = 0; i < paneAddress.length; i++) {
             s.append('\n').append(paneAddress[i]).append('\t').append(paneView[i]);

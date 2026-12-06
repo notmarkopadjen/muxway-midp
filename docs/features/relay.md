@@ -27,6 +27,13 @@ plain HTTP from the phone and forwards it to the hub over HTTPS.
   used](../ARCHITECTURE.md#protocol-features-used)), and the example
   below names each of them and nothing wider. Nothing else: a relay
   that forwards any path is an open proxy.
+- Pass the JSON bodies through as they are. A relay that goes further
+  and lists the fields it lets through needs, for the MIDP 2.0 build,
+  `brief` beside `text` under `input` ([brief answers](brief-answers.md))
+  and `dir`, `home` and `start` beside `direction` under a window's
+  `panes` ([where a pane starts](new-panes.md#where-the-pane-starts-and-what-it-begins-with)).
+  Without them the hub is never asked, and the phone's texts and
+  splits arrive as plain ones or are refused by the relay.
 - Answer only phones you know. The simplest way: a list of the tokens the
   relay will forward; anything else gets `401` from the relay itself.
 - Cap request bodies (16 KiB is the hub's own limit) and answers. The

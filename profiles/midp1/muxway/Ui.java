@@ -53,6 +53,15 @@ final class Ui {
     // nor the bytes to carry it, and one screen is the only screen this build has ever had.
     static final boolean GRID = false;
 
+    // Brief answers, the list by project with the directory's colour, the quiet mark of a turn that
+    // ended, and the question where a new pane starts: the JAR had 45 bytes left when they came, and
+    // the smallest of them (brief answers) needs the hosts' flags, the AI CLIs' names, a setting and a
+    // record field (see docs/plans/2026-12-05-brief-projects-done-where.md).
+    static final boolean BRIEF = false;
+    static final boolean PROJECTS = false;
+    static final boolean DONE = false;
+    static final boolean WHERE = false;
+
     private Ui() {
     }
 }
