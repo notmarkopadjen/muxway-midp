@@ -424,6 +424,9 @@ final class PaneView extends Canvas {
                     + (Ui.GRID ? " " + grid() : ""),
                 "1 2/8" + (Files.ANY ? " 3" : "") + " 5" + (Ui.MAIL ? " 7" : "") + (Ui.INBOX ? " 9" : "") + " 0 # *");
         }
+        if (Ui.DIRECT) {
+            corner(g);
+        }
         if (frame >= 0 && Ui.THEME) {
             // A turning ring in the ink, as the other clients draw working.
             g.setColor(theme.ink);
@@ -471,6 +474,12 @@ final class PaneView extends Canvas {
         g.fillRect(0, y, width, font.getHeight());
         g.setColor(Ui.THEME ? (Ui.TILES && aside() ? theme.ink : theme.bg) : 0xffffff);
         g.drawString(left, 0, y, Graphics.TOP | Graphics.LEFT);
+        if (Ui.DIRECT) {
+            if (right != null && right.startsWith("1 2/8") && typing()) {
+                // The foot's key hints are not true while the keys are the pane's.
+                right = "direct " + (keyboard != null ? "kbd" : "wide");
+            }
+        }
         if (right != null && font.stringWidth(left + " " + right) <= width) {
             g.drawString(right, width, y, Graphics.TOP | Graphics.RIGHT);
         }
@@ -478,6 +487,12 @@ final class PaneView extends Canvas {
     }
 
     protected void keyPressed(int key) {
+        if (Ui.DIRECT) {
+            if (typing()) {
+                type(key);
+                return;
+            }
+        }
         if (Ui.TILES && other != null && (key == KEY_NUM4 || key == KEY_NUM6)) {
             // Read as digits before the game actions some phones give them: the focus moves, nothing is sent.
             app.shortcut(FOCUS);
@@ -554,6 +569,12 @@ final class PaneView extends Canvas {
     }
 
     protected void keyRepeated(int key) {
+        if (Ui.DIRECT) {
+            if (typing()) {
+                type(key);
+                return;
+            }
+        }
         if (key == KEY_NUM2 || key == KEY_NUM8) {
             keyPressed(key);
         } else {
@@ -573,5 +594,99 @@ final class PaneView extends Canvas {
             offset = next;
         }
         show();
+    }
+
+    /**
+     * True when the phone is on a full keyboard: by its own word where it has one, else by a screen wide
+     * enough for two tiles, which is a phone opened onto its keys. MIDP 2.0 build only.
+     */
+    boolean keyboard() {
+        if (!asked) {
+            asked = true;
+            keyboard = System.getProperty("com.nokia.keyboard.type");
+        }
+        return keyboard != null ? keyboard.equals("FullKeyboard") : wide();
+    }
+
+    /** True while keys are typed into the pane as they are pressed. MIDP 2.0 build only. */
+    boolean typing() {
+        return direct && writable && keyboard();
+    }
+
+    /**
+     * A key while typing direct: a printable character is text, the rest are names from a fixed table.
+     * A key the table has not got sends nothing and is remembered for the foot. No sequence is composed
+     * here: what is not text or a name does not leave the phone.
+     */
+    private void type(int key) {
+        String name = null;
+        if (strange) {
+            strange = false;
+            repaint();
+        }
+        if (key >= 0x20 && key != 0x7f && (key < 0x80 || key > 0x9f) && key <= 0xffff) {
+            app.typed(this, "t" + (char) key);
+            return;
+        }
+        if (key == 8 || key == -8) {
+            name = "BSpace";
+        } else if (key == 10 || key == 13 || key == SEND_KEY) {
+            name = "Enter";
+        } else if (key == 9) {
+            name = "Tab";
+        } else if (key == 27) {
+            name = "Escape";
+        } else if (key >= 1 && key <= 26) {
+            name = "C-" + (char) ('a' + key - 1);
+        } else if (key < 0) {
+            int action = 0;
+            try {
+                action = getGameAction(key);
+            } catch (IllegalArgumentException e) {
+                // Not a key of this phone's table.
+            }
+            name = action == UP ? "Up" : action == DOWN ? "Down" : action == LEFT ? "Left" : action == RIGHT ? "Right"
+                : action == FIRE ? "Enter" : null;
+        }
+        if (name != null) {
+            app.typed(this, "k" + name);
+        } else {
+            unknown = key;
+            strange = true;
+            Trace.show("Key " + key);
+            repaint();
+        }
+    }
+
+
+    // Direct typing (MIDP 2.0 build only): the wish for this view, from the setting or the menu. It is
+    // active only for a writable pane on a full keyboard, see typing().
+    boolean direct;
+    // Which entries the menu has for it: 0 none, 1 Direct, 2 Shortcuts and Next pane, 3 those and Other pane.
+    int keysMenu;
+    // The last key the table has no entry for, shown beside the corner's block so a handset's own code can be named.
+    private int unknown;
+    private boolean strange;
+    // What the phone says its keyboard is, asked once: null where it does not say.
+    private static String keyboard;
+    private static boolean asked;
+
+    /** The block in the corner while keys are the pane's, and the code of a key with no name. MIDP 2.0 build only. */
+    private void corner(Graphics g) {
+        if (typing() && !aside()) {
+            // Keys are the pane's: a block in the corner, on every theme and with the overlay up or not.
+            g.setColor(theme.ink);
+            g.fillRect(0, 0, 4, 9);
+            g.setColor(theme.bg);
+            g.drawRect(0, 0, 4, 9);
+            if (strange) {
+                // A key the table has no name for, by its code, until a key that has one: so a handset's
+                // own code can be read off the screen and named.
+                String code = "key " + unknown;
+                g.fillRect(5, 0, font.stringWidth(code) + 2, font.getHeight());
+                g.setColor(theme.ink);
+                g.drawString(code, 6, 0, Graphics.TOP | Graphics.LEFT);
+            }
+        }
     }
 }

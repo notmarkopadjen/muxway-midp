@@ -125,7 +125,10 @@ stateDiagram-v2
   theme Settings chose, amber, green, paper or blue. On a screen wide
   enough a second pane view is drawn beside it or under it, each the
   other's `other`; the one on the display has the focus and paints both
-  (see [two tiles](features/tiles.md)). It shows its own pane's
+  (see [two tiles](features/tiles.md)). On a full keyboard its keys
+  are queued in the app and sent to the focused pane one request per
+  run of text or named key (see [direct typing](features/direct.md)).
+  It shows its own pane's
   rows or nothing: a canvas is made afresh per pane, a late answer for
   another pane is dropped, a pane that is gone (`404`) closes with a
   word and the list is read again; while it has nothing of its own the
