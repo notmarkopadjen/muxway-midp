@@ -597,15 +597,17 @@ final class PaneView extends Canvas {
     }
 
     /**
-     * True when the phone is on a full keyboard: by its own word where it has one, else by a screen wide
-     * enough for two tiles, which is a phone opened onto its keys. MIDP 2.0 build only.
+     * True when the phone is on a full keyboard: a screen wide enough for two tiles, which is a phone opened
+     * onto its keys, and the phone's own word where it has one. The screen is asked even where the phone
+     * says FullKeyboard: closed onto its cover screen it is a keypad, whose digits must stay shortcuts.
+     * MIDP 2.0 build only.
      */
     boolean keyboard() {
         if (!asked) {
             asked = true;
             keyboard = System.getProperty("com.nokia.keyboard.type");
         }
-        return keyboard != null ? keyboard.equals("FullKeyboard") : wide();
+        return (keyboard == null || keyboard.equals("FullKeyboard")) && wide();
     }
 
     /** True while keys are typed into the pane as they are pressed. MIDP 2.0 build only. */
@@ -615,7 +617,7 @@ final class PaneView extends Canvas {
 
     /**
      * A key while typing direct: a printable character is text, the rest are names from a fixed table.
-     * A key the table has not got sends nothing and is remembered for the foot. No sequence is composed
+     * A key the table has not got sends nothing and its code is shown beside the block. No sequence is composed
      * here: what is not text or a name does not leave the phone.
      */
     private void type(int key) {
@@ -657,7 +659,6 @@ final class PaneView extends Canvas {
             repaint();
         }
     }
-
 
     // Direct typing (MIDP 2.0 build only): the wish for this view, from the setting or the menu. It is
     // active only for a writable pane on a full keyboard, see typing().

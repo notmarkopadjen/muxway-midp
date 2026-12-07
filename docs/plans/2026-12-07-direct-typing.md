@@ -241,8 +241,16 @@ Deviations:
   the trace check of F61; row 7 is F61 (only inputs, the echo without a
   read) with S19 for the paths; rows 8 to 11 are F61, F62, F63, F64;
   row 12 is U06 and F64.
-- **The MIDP 1.0 JAR is 30719 bytes**, one under where it was: new code
-  sits in methods at the ends of the files, behind `Ui.DIRECT`.
+- **The MIDP 1.0 JAR is 30720 bytes, at its cap**, six above main's
+  30714, not "not a byte larger" as planned. None of the new code is in
+  it (it sits behind `Ui.DIRECT`, in methods at the ends of the files);
+  the bytes are the line numbers that the hooks in shared methods shift,
+  and one for the version string. The next feature for both builds has
+  to find its bytes first.
+- **A full keyboard needs the wide screen too.** The plan took the
+  phone's word alone where it has one; but an E90 closed onto its cover
+  screen is a keypad whatever the phone says, so the screen is asked
+  as well and the cover's digits stay shortcuts.
 
 ## Test run
 

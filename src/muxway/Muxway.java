@@ -2379,9 +2379,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         v.repaint();
     }
 
-
     // Direct typing's queue holds this many characters in one run of text, and this many runs and keys.
-    private static final int QUEUE_TEXT = 256, QUEUE_KEYS = 32;    private ChoiceGroup keyboardChoice;
+    private static final int QUEUE_TEXT = 256, QUEUE_KEYS = 32;
+    private ChoiceGroup keyboardChoice;
     // Direct typing (MIDP 2.0 build only): what was typed and is not sent yet, in order: "t" and a run of
     // text, or "k" and a key's name. One request at a time takes its head.
     private Vector typed;

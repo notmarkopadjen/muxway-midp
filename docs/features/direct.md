@@ -17,16 +17,17 @@ It is **on by default** and active when three things hold:
 - **Settings, Keyboard** says *Direct* (the default; *Shortcuts* turns it
   off and is kept across restarts);
 - the focused pane is **writable**;
-- the phone is on a **full keyboard**: it says so itself
-  (`com.nokia.keyboard.type` is `FullKeyboard`), or, where it says
-  nothing, its screen is wide enough for [two tiles](tiles.md) (40
-  columns), which on an E90 is the phone opened.
+- the phone is on a **full keyboard**: its screen is wide enough for
+  [two tiles](tiles.md) (40 columns), which on an E90 is the phone
+  opened, and where the phone has a word for its keyboard
+  (`com.nokia.keyboard.type`) the word is `FullKeyboard`. The screen is
+  asked even then: closed onto its cover screen the E90 is a keypad.
 
 While it is active a **block `▮` in the top left corner** says so,
-and the overlay's foot says `direct kbd` or `direct wide` (which rule
-decided) in place of the key hints. On the E90's cover screen and on
-every keypad phone nothing changes: the digits are the shortcuts of the
-[pane view](pane-view.md#keypad).
+and the overlay's foot says `direct kbd` (the phone said so too) or
+`direct wide` (the screen alone) in place of the key hints. On the
+E90's cover screen and on every keypad phone nothing changes: the digits
+are the shortcuts of the [pane view](pane-view.md#keypad).
 
 | Pressed | Sent |
 |---|---|
