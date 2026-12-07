@@ -89,10 +89,21 @@ architecture page where they list the themes; the core's
 
 ## Review (after implementation)
 
-- [ ] Diff matches the plan, deviations explained here
-- [ ] Security rules (AGENTS.md section 2) hold
-- [ ] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
-- [ ] Docs and diagrams updated
+- [x] Diff matches the plan, deviations explained here
+- [x] Security rules (AGENTS.md section 2) hold
+- [x] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
+- [x] Docs and diagrams updated
+
+Deviations:
+
+- **The ink is `e6eeff`, not white**, so that the guideline's *bright*
+  has somewhere to go; about 9:1 on the ground.
+- **The guideline has it.** Decided by the owner after the plan was
+  shown; the core's pull request carries the column.
+- **No pixel check of the ink in the pane's own screenshot.** The
+  emulator smooths its letters, so few pixels of a row are exactly the
+  ink; F43 checks the ground there and the ink on the overlay's filled
+  rows.
 
 ## Test run
 
