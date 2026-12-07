@@ -152,13 +152,13 @@ public final class UnitTest {
     private static void prefsTests() {
         Prefs p = new Prefs();
         p.read("1\nhttp://relay.example.com\nabc\n0\n5\n1");
-        eq("prefs_old_record_reads_with_defaults", p.record(), "5\nhttp://relay.example.com\nabc\n0\n5\n" + Ui.TEXT + "\n\n0\n1");
+        eq("prefs_old_record_reads_with_defaults", p.record(), "6\nhttp://relay.example.com\nabc\n0\n5\n" + Ui.TEXT + "\n\n0\n1\n0");
         eq("prefs_unknown_pane_is_auto", String.valueOf(p.view("h/work/0.0")), "0");
         p.setView("h/work/0.0", 1);
         p.setView("h/work/1.0", 2);
         p.setView("h/work/0.0", 2);
         p.text = 2;
-        eq("prefs_panes_in_record", p.record(), "5\nhttp://relay.example.com\nabc\n0\n5\n2\n\n0\n1\nh/work/0.0\t2\nh/work/1.0\t2");
+        eq("prefs_panes_in_record", p.record(), "6\nhttp://relay.example.com\nabc\n0\n5\n2\n\n0\n1\n0\nh/work/0.0\t2\nh/work/1.0\t2");
         Prefs q = new Prefs();
         q.read(p.record() + "\nbroken line\n\tno address\nh/work/2.0\tx");
         eq("prefs_record_round_trip", String.valueOf(q.view("h/work/1.0")) + q.view("h/work/0.0") + q.text, "222");
@@ -167,8 +167,8 @@ public final class UnitTest {
             q.setView("h/s/" + i + ".0", 1);
         }
         eq("prefs_cap_drops_oldest", String.valueOf(q.view("h/work/0.0")) + q.view("h/s/7.0") + q.view("h/s/8.0") + q.view("h/s/39.0"), "0011");
-        eq("prefs_cap_size", String.valueOf(Text.split(q.record(), '\n').length), String.valueOf(9 + Prefs.PANES));
-        q.read("6\nx\ny\n0\n0");
+        eq("prefs_cap_size", String.valueOf(Text.split(q.record(), '\n').length), String.valueOf(10 + Prefs.PANES));
+        q.read("7\nx\ny\n0\n0");
         eq("prefs_unknown_version_ignored", q.server, "http://relay.example.com");
         q.read("2\nhttp://relay.example.com\nabc\n0\n5\n1\nh/work/0.0\t1");
         eq("prefs_v2_record_has_no_stamp", q.installed + q.view("h/work/0.0"), "1");
@@ -185,13 +185,29 @@ public final class UnitTest {
         t.read(r.record());
         eq("prefs_v4_record_round_trip", t.theme + "" + t.view("h/work/4.0") + t.view("h/work/0.0"), "211");
         t.read("4\nhttp://relay.example.com\nabc\n0\n5\n1\n\n7\nh/work/0.0\t1");
-        eq("prefs_theme_clamped", String.valueOf(t.theme), "2");
+        eq("prefs_theme_clamped", String.valueOf(t.theme), "3");
+        t.read("4\nhttp://relay.example.com\nabc\n0\n5\n1\n\n-4\nh/work/0.0\t1");
+        eq("prefs_theme_clamped_below", String.valueOf(t.theme), "0");
+        t.read("4\nhttp://relay.example.com\nabc\n0\n5\n1\n\n3\nh/work/0.0\t1");
+        eq("prefs_theme_blue_read", String.valueOf(t.theme), "3");
         eq("prefs_v4_record_is_brief", String.valueOf(t.noBrief) + t.view("h/work/0.0"), "false1");
         t.noBrief = true;
         t.setView("h/work/5.0", 2);
         Prefs b = new Prefs();
         b.read(t.record());
-        eq("prefs_v5_record_round_trip", b.noBrief + "" + b.theme + b.view("h/work/5.0") + b.view("h/work/0.0"), "true221");
+        eq("prefs_v5_record_round_trip", b.noBrief + "" + b.theme + b.view("h/work/5.0") + b.view("h/work/0.0"), "true321");
+        eq("prefs_tiles_in_a_row_by_default", String.valueOf(b.column), "false");
+        b.column = true;
+        Prefs c = new Prefs();
+        c.read(b.record());
+        eq("prefs_v6_record_round_trip", c.column + "" + c.noBrief + c.theme + c.view("h/work/5.0") + c.view("h/work/0.0"), "truetrue321");
+        c.read("5\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\nh/work/0.0\t1");
+        eq("prefs_v5_record_has_no_arrangement", c.column + "" + c.theme + c.view("h/work/0.0"), "false11");
+        c.read("6\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\n../x\nh/work/0.0\t1");
+        eq("prefs_arrangement_junk_is_a_row", c.column + "" + c.view("h/work/0.0"), "false1");
+        c.server = "kept";
+        c.read("7\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\n1");
+        eq("prefs_newer_record_is_left_alone", c.server, "kept");
         b.read("5\nhttp://relay.example.com\nabc\n0\n5\n1\n\n0\nx\nh/work/0.0\t1");
         eq("prefs_brief_junk_is_on", b.noBrief + "" + b.view("h/work/0.0"), "false1");
     }

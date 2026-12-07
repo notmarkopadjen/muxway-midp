@@ -61,6 +61,7 @@ final class Ui {
     static final boolean PROJECTS = false;
     static final boolean DONE = false;
     static final boolean WHERE = false;
+    static final boolean TILES = false;
 
     private Ui() {
     }

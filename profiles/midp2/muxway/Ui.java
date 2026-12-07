@@ -65,6 +65,10 @@ final class Ui {
     // + pane asks where the pane starts and what it begins with, where the host's flags say it takes that.
     static final boolean WHERE = true;
 
+    // Two panes side by side or one above the other on a screen wide enough for both, the guideline's
+    // tiles; one has the focus and takes every key.
+    static final boolean TILES = true;
+
     private Ui() {
     }
 }

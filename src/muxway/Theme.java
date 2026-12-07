@@ -1,17 +1,17 @@
 package muxway;
 
 /**
- * The pane canvas's colours, the guideline's tokens: amber, green, paper.
+ * The pane canvas's colours, the guideline's tokens: amber, green, paper, blue.
  * MIDP 2.0 build only: the 1.0 build's screen is monochrome, Ui.THEME is
  * false there and ProGuard drops this class.
  */
 final class Theme {
-    static final String[] NAMES = {"Amber", "Green", "Paper"};
-    private static final int[] BACKGROUND = {0x0a0603, 0x050806, 0xf1ead8};
-    private static final int[] INK = {0xffb000, 0x39ff14, 0x1f2a1f};
+    static final String[] NAMES = {"Amber", "Green", "Paper", "Blue"};
+    private static final int[] BACKGROUND = {0x0a0603, 0x050806, 0xf1ead8, 0x123a8c};
+    private static final int[] INK = {0xffb000, 0x39ff14, 0x1f2a1f, 0xe6eeff};
 
     // A directory's colour by the table's index (the core's guideline, section 1.5): one set for the two
-    // dark themes, the dark set of the same hues for paper.
+    // dark themes and blue, the dark set of the same hues for paper.
     private static final int[] HUE_DARK = {
         0xffc247, 0xe8e24a, 0x9ee04a, 0x4ad07a, 0x3fd6b0, 0x3ad6ff, 0x4aa8ff, 0x7a8cff, 0xb07aff, 0xe36bd8, 0xff7ab0, 0xc8a06a,
     };
