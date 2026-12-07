@@ -91,7 +91,10 @@ little, and does it on purpose:
 - **The pane view** (MIDP 2.0 build): left and right open the previous
   and the next pane, a Commands list sends a program's starters with
   Enter, the overlay says what the pane waits for and `read-only`, and
-  Settings picks the theme, amber, green or paper.
+  Settings picks the theme, amber, green, paper or blue.
+- **Two tiles** (MIDP 2.0 build, a wide screen): a second pane beside
+  the first or under it; one has the focus and takes every key. See
+  [two tiles](docs/features/tiles.md).
 - **Its own pane or nothing**: the pane view draws the rows of the pane
   it was opened for, or nothing; a late answer for another pane is
   dropped, a pane that is gone closes with a word and the list comes

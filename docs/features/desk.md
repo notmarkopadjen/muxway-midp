@@ -5,8 +5,10 @@ focused, their arrangement, the minimised ones, or the window the window
 view shows (the core's
 [desk](https://github.com/notmarkopadjen/muxway/blob/main/docs/features/desk.md)).
 The web and Android write it as the view changes and open it when they
-start. A keypad phone shows one pane at a time, so what it takes from
-the desk is the one thing it can show: the pane the desk is focused on,
+start. A keypad phone shows one pane at a time (two on a wide screen,
+by its own [Split](tiles.md), which is the phone's alone and never
+written to the desk: no relay forwards a `PUT`), so what it takes from
+the desk is the one thing it can always show: the pane the desk is focused on,
 as the core's guideline says of the small clients (§1.1, the *desk*
 row). The MIDP 2.0 build has it; the 1.0 build's JAR has no room for a
 request and a reader more.

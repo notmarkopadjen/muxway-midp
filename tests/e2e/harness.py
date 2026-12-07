@@ -384,6 +384,8 @@ class Relay:
                     time.sleep(relay.late)
                     relay.answered_late = True
                     return self.reply(200, b"LATE ANSWER\n", {"Content-Type": "text/plain; charset=utf-8"})
+                if relay.mode == "slow-input" and self.command == "POST" and "/input" in self.path:
+                    time.sleep(4)  # an input on its way for long enough to press a key meanwhile
                 if relay.mode == "slow" and self.command == "GET" and self.path.startswith("/v1/panes/"):
                     time.sleep(3)  # long enough for a look at the view before its rows come
                 if relay.mode == "lie-desk" and self.path == "/v1/desk":
@@ -396,6 +398,9 @@ class Relay:
                     return self.reply(200, json.dumps({"desk": desk}).encode(), {"Content-Type": "application/json"})
                 if relay.mode == "big" and self.command == "GET" and self.path.startswith("/v1/panes/"):
                     return self.reply(200, b"x" * (1 << 20) + b"\n", {})
+                if relay.mode == "garbage-side" and self.command == "GET" and self.path.startswith(f"/v1/panes/{HOST}/work/0.1?"):
+                    # The second pane alone turns hostile: a megabyte, bad UTF-8, control characters, long rows.
+                    return self.reply(200, b"ok \xff\xfe\xc3 \x1b[31mred\x1b[0m \x07bell \x00nul\r\n" + b"W" * 4000 + b"\n" + b"x" * (1 << 20) + b"\nend\n", {})
                 if relay.mode == "garbage" and self.command == "GET" and self.path.startswith("/v1/panes/"):
                     return self.reply(200, b"ok \xff\xfe\xc3 \x1b[31mred\x1b[0m \x07bell \x00nul\r\nend\n", {})
                 if relay.mode in ("claude", "claude-norules", "claude-empty") and self.command == "GET" and self.path.startswith("/v1/panes/"):
@@ -519,6 +524,9 @@ class Relay:
                     data = (f"{HOST}/work/0.0\tread\tbash\t* {HOST}/work/0.0 claude\twrite\tx\n"
                             f"{HOST}/work/0.0\twrite\tbash\t{'x' * 300}\t\n").encode()
                 headers = {k: v for k, v in r.getheaders() if k.lower() in ("etag", "content-type", "muxway-pane")}
+                if relay.mode == "lie-pane-side" and self.command == "GET" and where.startswith(f"/v1/panes/{HOST}/work/0.1"):
+                    # A well-formed id of a pane the list does not hold, on the second pane's reads alone.
+                    headers["Muxway-Pane"] = "%999999"
                 if relay.mode == "lie-pane" and self.command == "GET" and where.startswith("/v1/panes/"):
                     # Headers a hub never sends: a path, letters, three hundred digits; then a well-formed id
                     # of a pane the list does not hold, kept for every read after.
@@ -601,12 +609,13 @@ def set_column(data, index, value):
 # Where the emulator's skin buttons are, in window coordinates, and where to
 # click to give a text box focus, per device. The two small phones share a skin and so a keypad;
 # the wide one has its own.
-KEYPAD = {"k1": (45, 363), "k2": (116, 363), "k3": (183, 363), "k5": (116, 399), "k7": (45, 432), "k8": (114, 432), "k9": (183, 432),
+KEYPAD = {"k1": (45, 363), "k2": (116, 363), "k3": (183, 363), "k4": (45, 399), "k5": (116, 399), "k6": (183, 399), "k7": (45, 432), "k8": (114, 432), "k9": (183, 432),
           "k0": (114, 467), "star": (45, 464), "pound": (183, 463)}
 # The wide device's skin is generated (tools/draw.py) and its boxes are laid out
 # differently; its window coordinates are the skin's own plus the 21 rows of the
 # emulator's menu bar above it.
-WIDE_KEYPAD = {"k1": (290, 538), "k2": (410, 538), "k3": (530, 538), "k5": (410, 576), "k7": (290, 614),
+WIDE_KEYPAD = {"k1": (290, 538), "k2": (410, 538), "k3": (530, 538), "k4": (290, 576), "k5": (410, 576), "k6": (530, 576),
+               "k7": (290, 614),
                "k8": (410, 614), "k9": (530, 614), "k0": (410, 652), "star": (290, 652), "pound": (530, 652)}
 SKINS = {
     "default": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (110, 150), **KEYPAD},
@@ -629,6 +638,16 @@ PANE_MENU = {"midp1": ["Keys", "Back", "Refresh", "Auto", "Pane", "Settings", "E
 # The pane list's menu the same way; Refresh sits on the right soft key.
 # + session and + pane follow Settings where some host or row allows them (the test agent's flags, or the relay's).
 # Desk comes first on the 2.0 build: the view every client shares.
+# A screen wide enough for two tiles offers Split after Settings; while two are open, Unsplit and Arrange stand there.
+WIDE_DEVICES = ("e90",)
+
+
+def tiled(menu, split=False):
+    """The pane's menu on a wide screen: with Split, or with what two tiles offer in its place."""
+    at = menu.index("Settings") + 1
+    return menu[:at] + (["Unsplit", "Arrange"] if split else ["Split"]) + menu[at:]
+
+
 PANES_MENU = {"midp1": ["Settings", "Exit"], "midp2": ["Desk", "Inbox", "Messages", "Auto", "Settings", "Exit"]}
 PANES_MENU_PLUS = ["Desk", "Inbox", "Messages", "Auto", "Settings", "+ session", "+ pane", "Exit"]
 
@@ -721,7 +740,10 @@ class Phone:
 
     def pick(self, entry, menu=None):
         """An entry of the writable pane's menu, by name; menu when the pane's differs from the usual one."""
-        self.menu((menu or PANE_MENU[self.profile]).index("Later" if entry == "Wake" else entry))
+        menu = menu or PANE_MENU[self.profile]
+        if self.device in WIDE_DEVICES and "Split" not in menu and "Unsplit" not in menu:
+            menu = tiled(menu)
+        self.menu(menu.index("Later" if entry == "Wake" else entry))
 
     def pick_list(self, entry, menu=None):
         """An entry of the pane list's menu, by name; menu when the list's differs from the usual one."""

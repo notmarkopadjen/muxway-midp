@@ -18,6 +18,8 @@ final class Prefs {
     String installed = "";
     // The pane canvas's colours: 0 amber, 1 green, 2 paper; MIDP 2.0 build only.
     int theme;
+    // Two tiles are laid one above the other; MIDP 2.0 build only.
+    boolean column;
     // Brief answers turned off: without it a text to an AI CLI asks for a short answer, where the host
     // takes the wish. Kept as the off switch so a record from before the setting reads as on. MIDP 2.0 build only.
     boolean noBrief;
@@ -61,7 +63,7 @@ final class Prefs {
     void read(String record) {
         String[] f = Text.split(record, '\n');
         int version = Text.toInt(f[0], 0);
-        if (f.length < 5 || version < 1 || version > 5) {
+        if (f.length < 5 || version < 1 || version > (Ui.TILES ? 6 : 5)) {
             return;
         }
         server = f[1];
@@ -74,7 +76,11 @@ final class Prefs {
         text = f.length > 5 ? Math.max(0, Math.min(2, Text.toInt(f[5], Ui.TEXT))) : Ui.TEXT;
         installed = version >= 3 && f.length > 6 ? f[6] : "";
         if (Ui.THEME) {
-            theme = version >= 4 && f.length > 7 ? Math.max(0, Math.min(2, Text.toInt(f[7], 0))) : 0;
+            theme = version >= 4 && f.length > 7 ? Math.max(0, Math.min(Theme.NAMES.length - 1, Text.toInt(f[7], 0))) : 0;
+        }
+        if (Ui.TILES) {
+            // Two tiles one above the other; side by side unless a record of this version says so.
+            column = version >= 6 && f.length > 9 && f[9].equals("1");
         }
         if (Ui.BRIEF) {
             // On unless a record of this version says off: a record from before the setting has none.
@@ -82,7 +88,7 @@ final class Prefs {
         }
         paneAddress = new String[0];
         paneView = new int[0];
-        for (int i = Ui.BRIEF && version >= 5 ? 9 : version >= 4 ? 8 : version >= 3 ? 7 : 6; i < f.length; i++) {
+        for (int i = Ui.TILES && version >= 6 ? 10 : Ui.BRIEF && version >= 5 ? 9 : version >= 4 ? 8 : version >= 3 ? 7 : 6; i < f.length; i++) {
             String[] p = Text.split(f[i], '\t');
             if (p.length == 2 && p[0].length() > 0) {
                 setView(p[0], Math.max(0, Text.toInt(p[1], 0)));
@@ -91,12 +97,13 @@ final class Prefs {
     }
 
     String record() {
-        // The 2.0 build writes version 5 with the theme and brief answers; the 1.0 build has neither and keeps writing 3.
-        StringBuffer s = new StringBuffer(Ui.THEME ? "5\n" : "3\n");
+        // The 2.0 build writes version 6 with the theme, brief answers and the tiles' arrangement; the 1.0 build
+        // has none of them and keeps writing 3.
+        StringBuffer s = new StringBuffer(Ui.THEME ? "6\n" : "3\n");
         s.append(server).append('\n').append(token).append('\n').append(width).append('\n');
         s.append(refresh).append('\n').append(text).append('\n').append(installed);
         if (Ui.THEME) {
-            s.append('\n').append(theme).append('\n').append(noBrief ? 0 : 1);
+            s.append('\n').append(theme).append('\n').append(noBrief ? 0 : 1).append('\n').append(column ? 1 : 0);
         }
         for (int i = 0; i < paneAddress.length; i++) {
             s.append('\n').append(paneAddress[i]).append('\t').append(paneView[i]);

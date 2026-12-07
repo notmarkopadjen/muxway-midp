@@ -16,7 +16,10 @@ import javax.microedition.lcdui.Image;
  * repaint() takes the display's own lock, the one paint() runs under.
  */
 final class PaneView extends Canvas {
-    static final int ENTER = 1, REPLY = 2, KEYS = 3, REFRESH = 4, IMAGE = 5, INBOX = 6, PREVIOUS = 7, NEXT = 8, MESSAGES = 9;
+    static final int ENTER = 1, REPLY = 2, KEYS = 3, REFRESH = 4, IMAGE = 5, INBOX = 6, PREVIOUS = 7, NEXT = 8, MESSAGES = 9,
+        FOCUS = 10;
+    // A screen this many columns wide (widths of M) has room for two tiles.
+    static final int WIDE = 40;
 
     // The green call key on Nokia phones; it sends Enter.
     private static final int SEND_KEY = -10;
@@ -73,12 +76,73 @@ final class PaneView extends Canvas {
     private int height;
     private int frame = -1;
 
+    // Two tiles (MIDP 2.0 build only): the pane drawn beside this one, each the other's. Both are
+    // canvases; the one on the display has the focus, takes the keys and paints the two of them. A
+    // tile keeps its place (0 first: left or top) whichever has the focus.
+    PaneView other;
+    int slot;
+    // One above the other; side by side when false.
+    boolean column;
+    // What the menu offers for tiles: 0 nothing, 1 Split, 2 Unsplit and Arrange. The app's to keep.
+    int menu;
+    // The last ETag of this tile's read, kept while the other tile has the focus.
+    String tag;
+    // The whole canvas, which both tiles share: a tile's own width and height are its share of it.
+    private static int fullW, fullH;
+    private int tx, ty;
+    // True while a tile paints its own rows inside the view's paint.
+    private boolean inner;
+    private int shapedHeight;
+
     PaneView(Image[] frames, Muxway app) {
         this.frames = frames;
         this.app = app;
         if (Ui.LATER) {
             italic = Font.getFont(Font.FACE_MONOSPACE, Font.STYLE_ITALIC, Font.SIZE_SMALL);
         }
+    }
+
+    /** True when the screen has room for a second tile; false before the first paint. */
+    boolean wide() {
+        int w = font.charWidth('M');
+        return w > 0 && fullW / w >= WIDE;
+    }
+
+    /** True while two tiles are drawn: a second pane is open and the screen has room for both. */
+    boolean two() {
+        return other != null && wide();
+    }
+
+    /** Gives each tile its share of the canvas: all of it, or a half with a line between the two. */
+    private void layout() {
+        PaneView o = two() ? other : null;
+        if (o == null) {
+            place(0, 0, fullW, fullH);
+            return;
+        }
+        PaneView a = slot == 0 ? this : o, b = slot == 0 ? o : this;
+        if (column) {
+            int h = (fullH - 1) / 2;
+            a.place(0, 0, fullW, h);
+            b.place(0, h + 1, fullW, fullH - h - 1);
+        } else {
+            int w = (fullW - 1) / 2;
+            a.place(0, 0, w, fullH);
+            b.place(w + 1, 0, fullW - w - 1, fullH);
+        }
+        if (widths != null) {
+            o.widths = widths;
+        } else if (o.widths != null) {
+            widths = o.widths;
+        }
+        o.theme = theme;
+    }
+
+    private void place(int x, int y, int w, int h) {
+        tx = x;
+        ty = y;
+        width = w;
+        height = h;
     }
 
     /** Columns that fit, or 0 before the first paint. */
@@ -205,12 +269,20 @@ final class PaneView extends Canvas {
     private void show() {
         trace();
         repaint();
+        if (Ui.TILES) {
+            // A tile that is not on the display is painted by the one that is.
+            PaneView o = other;
+            if (o != null) {
+                o.repaint();
+            }
+        }
     }
 
     private void trace() {
         if (Trace.on) {
             String[] v = visible();
-            StringBuffer s = new StringBuffer("Rows: ");
+            // The focused tile's rows are the pane screen's, as with one pane; the other tile's say whose they are.
+            StringBuffer s = new StringBuffer(Ui.TILES && app.view != this && app.view != null && app.view.other == this ? "Side: " : "Rows: ");
             for (int i = 0; i < v.length; i++) {
                 if (i > 0) {
                     s.append('\n');
@@ -221,8 +293,62 @@ final class PaneView extends Canvas {
         }
     }
 
+    /**
+     * The canvas on the display paints the view: itself, or the two tiles, each through paint() again in
+     * its own share of the canvas, then the line between them and the focus bar. MIDP 2.0 build only.
+     */
+    private void both(Graphics g) {
+        // Asked of the canvas at every paint, so a second screen taking over (a phone that opens) is measured
+        // again, smaller or larger. The 1.0 build takes its size from the clip: its phones have no such call.
+        int cw = getWidth(), ch = getHeight();
+        if (cw > 0 && ch > 0 && (cw != fullW || ch != fullH)) {
+            fullW = cw;
+            fullH = ch;
+            Trace.show("Screen " + cw + "x" + ch);
+        }
+        layout();
+        PaneView o = two() ? other : null;
+        if (o != null) {
+            o.tile(g);
+            g.setColor(theme.ink);
+            if (column) {
+                g.fillRect(0, o.slot == 0 ? o.height : height, fullW, 1);
+            } else {
+                g.fillRect(o.slot == 0 ? o.width : width, 0, 1, fullH);
+            }
+        }
+        tile(g);
+        if (o != null) {
+            // What the first tile painted measured the font for both.
+            if (o.widths == null) {
+                o.widths = widths;
+                repaint();
+            }
+            if (!info) {
+                // The focused tile: a bar of the ink along its top. With the overlay up its header says it.
+                g.setColor(theme.ink);
+                g.fillRect(tx, ty, width, 2);
+            }
+        }
+    }
+
+    /** This tile in its share of the canvas. MIDP 2.0 build only. */
+    private void tile(Graphics g) {
+        g.translate(tx, ty);
+        g.setClip(0, 0, width, height);
+        inner = true;
+        paint(g);
+        inner = false;
+        g.translate(-tx, -ty);
+        g.setClip(0, 0, fullW, fullH);
+    }
+
     protected void paint(Graphics g) {
-        if (g.getClipX() == 0 && g.getClipY() == 0) {
+        if (Ui.TILES && !inner) {
+            both(g);
+            return;
+        }
+        if (!Ui.TILES && g.getClipX() == 0 && g.getClipY() == 0) {
             width = Math.max(width, g.getClipWidth());
             height = Math.max(height, g.getClipHeight());
         }
@@ -232,6 +358,11 @@ final class PaneView extends Canvas {
                 measured[c] = font.charWidth((char) c);
             }
             widths = measured;
+        }
+        if (Ui.TILES && shapedHeight != height) {
+            // A tile's height changes with the arrangement: the rows that fit are counted again.
+            shapedHeight = height;
+            shapedWidth = -1;
         }
         if (shapedCols != cols || shapedWidth != width || shapedWidths != widths) {
             shape();
@@ -271,7 +402,7 @@ final class PaneView extends Canvas {
                     right = null;
                 }
                 bar(g, y0, lead, right);
-                g.setColor(Ui.THEME ? theme.bg : 0xffffff);
+                g.setColor(Ui.THEME ? (Ui.TILES && aside() ? theme.ink : theme.bg) : 0xffffff);
                 g.setFont(italic);
                 g.drawString(shown, font.stringWidth(lead), y0, Graphics.TOP | Graphics.LEFT);
                 g.setFont(font);
@@ -328,11 +459,17 @@ final class PaneView extends Canvas {
         return lead;
     }
 
+    /** True for the tile that has not got the focus. MIDP 2.0 build only. */
+    private boolean aside() {
+        return other != null && app.view != this;
+    }
+
     /** One inverted row of the overlay; the hint on the right only when both fit. */
     private void bar(Graphics g, int y, String left, String right) {
-        g.setColor(Ui.THEME ? theme.ink : 0x000000);
+        // Of two tiles only the focused one's rows are inverted: the other's are plain, so the header says where the keys go.
+        g.setColor(Ui.THEME ? (Ui.TILES && aside() ? theme.bg : theme.ink) : 0x000000);
         g.fillRect(0, y, width, font.getHeight());
-        g.setColor(Ui.THEME ? theme.bg : 0xffffff);
+        g.setColor(Ui.THEME ? (Ui.TILES && aside() ? theme.ink : theme.bg) : 0xffffff);
         g.drawString(left, 0, y, Graphics.TOP | Graphics.LEFT);
         if (right != null && font.stringWidth(left + " " + right) <= width) {
             g.drawString(right, width, y, Graphics.TOP | Graphics.RIGHT);
@@ -341,6 +478,11 @@ final class PaneView extends Canvas {
     }
 
     protected void keyPressed(int key) {
+        if (Ui.TILES && other != null && (key == KEY_NUM4 || key == KEY_NUM6)) {
+            // Read as digits before the game actions some phones give them: the focus moves, nothing is sent.
+            app.shortcut(FOCUS);
+            return;
+        }
         switch (key) {
         case KEY_NUM1:
             app.shortcut(REFRESH);
@@ -373,6 +515,9 @@ final class PaneView extends Canvas {
             return;
         case KEY_POUND:
             info = !info;
+            if (Ui.TILES && other != null) {
+                other.info = info;
+            }
             String said = "Info " + (info ? "on" : "off") + (Ui.LATER && later ? " italic" : "");
             if (Ui.NAMES) {
                 said += ": " + lead() + (name.length() > 0 ? name : title) + (writable ? "" : " read-only");

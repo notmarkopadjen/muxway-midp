@@ -118,6 +118,17 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     // Desk on the list's menu: the desk's focused pane opened from the hub's desk; MIDP 2.0 build only.
     private Command deskCmd;
     PaneView view;
+    // Split was picked: the next pane chosen from the list opens beside the one in view. And a step to
+    // the list's neighbour keeps the other tile. MIDP 2.0 build only.
+    private boolean tiling;
+    private boolean stepping;
+    // What open() found when it began: the view it replaces, and whether the new one joins it or takes its place.
+    private PaneView was;
+    private boolean second;
+    private boolean stay;
+    private Command tileCmd;
+    private Command untileCmd;
+    private Command arrangeCmd;
     private final TextBox reply = new TextBox("Reply", "", 500, TextField.ANY);
     private final List keys = new List("Keys", List.IMPLICIT);
 
@@ -217,6 +228,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             confirm.addCommand(back);
             confirm.setCommandListener(this);
         }
+        if (Ui.TILES) {
+            // After Settings, before Close and Exit: the entries above keep their places.
+            tileCmd = new Command("Split", Command.SCREEN, 7);
+            untileCmd = new Command("Unsplit", Command.SCREEN, 7);
+            arrangeCmd = new Command("Arrange", Command.SCREEN, 7);
+        }
         if (Ui.MAIL) {
             messagesCmd = new Command("Messages", Command.SCREEN, 4);
             mailCmd = new Command("Mail", Command.SCREEN, 4);
@@ -315,7 +332,26 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     }
 
     public void commandAction(Command c, Displayable d) {
-        if (c == exit) {
+        if (Ui.TILES && tiling && !(d == panes && (c == List.SELECT_COMMAND || c == refreshCmd))) {
+            // Anything but the pick ends the picking: a pane opened later opens alone.
+            tiling = false;
+        }
+        if (Ui.TILES && d == view && c == tileCmd) {
+            tiling = true;
+            Trace.show("Split pick");
+            display.setCurrent(panes);
+        } else if (Ui.TILES && d == view && c == untileCmd) {
+            untile();
+        } else if (Ui.TILES && d == view && c == arrangeCmd) {
+            prefs.column = !prefs.column;
+            prefs.save();
+            view.column = prefs.column;
+            if (view.other != null) {
+                view.other.column = prefs.column;
+            }
+            Trace.show("Arrange " + (prefs.column ? "column" : "row"));
+            view.repaint();
+        } else if (c == exit) {
             auto = false;
             if (Ui.HOSTS) {
                 listAuto = false;
@@ -459,6 +495,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             inbox(panes);
         } else if (d == view && c == back) {
             auto = false;
+            if (Ui.TILES) {
+                untile();
+            }
             start(LIST, null);
         } else if (d == view && c == refreshCmd) {
             start(REFRESH, null);
@@ -510,12 +549,30 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         } else if (Ui.MAIL && what == PaneView.MESSAGES) {
             messages(view);
         } else if (what == PaneView.PREVIOUS || what == PaneView.NEXT) {
-            // The list's neighbour, round at either end.
+            // The list's neighbour, round at either end. Not while an input is on its way: a text's Enter is a
+            // request of its own and goes to the view, which must still be the pane the text went to.
             int i = addresses.indexOf(view.address);
             int n = addresses.size();
-            if (i >= 0 && n > 1) {
+            if (Ui.TILES) {
+                if (view.other != null && (!busy || job == POLL)) {
+                    // The focused tile steps; the other stays, and its pane is stepped over.
+                    int by = what == PaneView.NEXT ? 1 : n - 1;
+                    int k = i < 0 ? i : (i + by) % n;
+                    if (k >= 0 && addresses.elementAt(k).equals(view.other.address)) {
+                        k = (k + by) % n;
+                    }
+                    if (k >= 0 && k != i) {
+                        stepping = true;
+                        open(k);
+                    }
+                    return;
+                }
+            }
+            if (i >= 0 && n > 1 && (!busy || job == POLL)) {
                 open((i + (what == PaneView.NEXT ? 1 : n - 1)) % n);
             }
+        } else if (Ui.TILES && what == PaneView.FOCUS) {
+            focus();
         } else if (what == PaneView.IMAGE) {
             // The 1.0 build compiles none of this: Files.ANY is a constant there.
             if (Files.ANY && view != null && view.writable) {
@@ -825,7 +882,13 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     private void open(int i) {
         String address = (String) addresses.elementAt(i);
         boolean canWrite = ((Boolean) writable.elementAt(i)).booleanValue();
+        if (Ui.TILES && !joins(address)) {
+            return;
+        }
         view = new PaneView(frames, this);
+        if (Ui.TILES) {
+            join(address);
+        }
         if (Ui.THEME) {
             view.theme = new Theme(prefs.theme);
             Trace.show("Theme " + prefs.theme);
@@ -882,6 +945,10 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         }
         view.addCommand(exit);
         view.setCommandListener(this);
+        if (Ui.TILES) {
+            tiles(view);
+            tiles(view.other);
+        }
         auto = false;
         Trace.show("View " + address + (canWrite ? " writable" : " read-only") + (Ui.IDS && view.id.length() > 0 ? " " + view.id : ""));
         display.setCurrent(view);
@@ -1008,6 +1075,10 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
                 }
                 for (int i = 0; i < 20 && !view.ready(); i++) {
                     Thread.sleep(50);
+                }
+                if (Ui.TILES) {
+                    // The first paint measured the screen: Split is offered where two tiles fit.
+                    tiles(view);
                 }
                 read(null);
                 break;
@@ -1394,6 +1465,165 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             return;
         }
         shown(v, api.call("panes/" + v.address + "?" + query(), null, ifNoneMatch));
+        if (Ui.TILES) {
+            // Split comes and goes with the room for it: the screen may have changed since the pane opened.
+            tiles(view);
+            side(v, ifNoneMatch != null);
+        }
+    }
+
+    /**
+     * The other tile's read, after the focused one's and only while both are drawn: its own request, its own
+     * ETag, its own pane id checked. A pane that is gone, or a stranger at its address, closes that tile and
+     * leaves the focused one as it is. MIDP 2.0 build only.
+     */
+    private void side(PaneView v, boolean quiet) throws IOException {
+        PaneView o = v.other;
+        if (v != view || o == null || !v.two() || prefs.token.length() == 0) {
+            // Nothing to read beside it; or the focused read was refused and the token forgotten, said once.
+            return;
+        }
+        int status = api.call("panes/" + o.address + "?" + query(), null, quiet ? o.tag : null);
+        PaneView now = view;
+        if (now == null || (now != o && now.other != o)) {
+            // Closed, or stepped away from, while the answer was on its way.
+            return;
+        }
+        boolean stranger = Ui.IDS && (status == 200 || status == 304) && o.id.length() > 0 && Text.paneId(api.pane)
+            && !api.pane.equals(o.id);
+        if (stranger || status == 404 || status == 403) {
+            Trace.show((stranger ? "Stranger " + api.pane : "Gone " + status) + " at " + o.address + ", tile closed");
+            if (now == o) {
+                // The focus moved onto it meanwhile: the pane that still stands takes it back.
+                focus(true);
+            }
+            untile();
+            alert("The other pane is gone.", view);
+        } else if (status == 200) {
+            o.tag = api.etag;
+            o.setText(api.body);
+        } else if (status == 401) {
+            problem(status);
+        }
+    }
+
+    /**
+     * Before a pane opens: whether it opens beside the one in view (Split's pick), in the stepped tile's place
+     * (the list's neighbour), or alone. False when the pick is the pane in view already. MIDP 2.0 build only.
+     */
+    private boolean joins(String address) {
+        was = view;
+        second = tiling && was != null && was.other == null;
+        stay = stepping && was != null && was.other != null;
+        tiling = false;
+        stepping = false;
+        if (second && address.equals(was.address)) {
+            alert("That pane is open already.", was);
+            return false;
+        }
+        if (!second && !stay) {
+            // Opened from the list, the inbox or the desk: alone.
+            untile();
+        }
+        return true;
+    }
+
+    /** The new view takes its place among the tiles, as joins() found. MIDP 2.0 build only. */
+    private void join(String address) {
+        view.column = prefs.column;
+        if (second) {
+            // Beside the pane in view, in the second place, with the focus.
+            was.slot = 0;
+            view.slot = 1;
+            view.other = was;
+            was.other = view;
+            was.tag = etag;
+            Trace.show("Split " + was.address + " " + address);
+        } else if (stay) {
+            PaneView o = was.other;
+            was.other = null;
+            view.slot = was.slot;
+            view.other = o;
+            o.other = view;
+        }
+        if (was != null) {
+            was.busy(-1);
+        }
+        was = null;
+    }
+
+    /** The menu of a tile: Split where a second fits, Unsplit and Arrange while there are two. MIDP 2.0 build only. */
+    private void tiles(PaneView v) {
+        if (v == null) {
+            return;
+        }
+        // Touched only when it changes: a menu rebuilt under an open one closes it on some phones.
+        int menu = v.other != null ? 2 : v.wide() ? 1 : 0;
+        if (menu == v.menu) {
+            return;
+        }
+        v.menu = menu;
+        if (v == view) {
+            Trace.show("Tiles " + menu);
+        }
+        v.removeCommand(tileCmd);
+        v.removeCommand(untileCmd);
+        v.removeCommand(arrangeCmd);
+        if (menu == 2) {
+            v.addCommand(untileCmd);
+            v.addCommand(arrangeCmd);
+        } else if (menu == 1) {
+            v.addCommand(tileCmd);
+        }
+    }
+
+    /** Closes the tile that has not got the focus. MIDP 2.0 build only. */
+    private void untile() {
+        PaneView v = view;
+        if (v == null || v.other == null) {
+            return;
+        }
+        PaneView o = v.other;
+        o.other = null;
+        v.other = null;
+        v.slot = 0;
+        tiles(v);
+        Trace.show("Unsplit " + v.address);
+        v.repaint();
+    }
+
+    private void focus() {
+        focus(false);
+    }
+
+    /**
+     * Moves the focus to the other tile. Nothing is sent. While an input or any job but a poll is on its
+     * way the focus stays where it is, so the two halves of one job can never reach two panes; forced
+     * only to hand the focus back from a tile that is closing. MIDP 2.0 build only.
+     */
+    private synchronized void focus(boolean forced) {
+        PaneView v = view;
+        if (v == null || v.other == null) {
+            return;
+        }
+        if (!forced && busy && job != POLL) {
+            Trace.show("Focus held");
+            return;
+        }
+        PaneView o = v.other;
+        v.tag = etag;
+        // The tile's own tag, or none: a poll with no tag reads the pane whole.
+        etag = o.tag;
+        v.busy(-1);
+        view = o;
+        if (Ui.COMMANDS) {
+            cmdEntries = o.writable ? Commands.of(o.command, o.mode == 2) : null;
+        }
+        Trace.show("Focus " + o.address + (o.writable ? " writable" : " read-only"));
+        display.setCurrent(o);
+        if (auto) {
+            poll();
+        }
     }
 
     /**

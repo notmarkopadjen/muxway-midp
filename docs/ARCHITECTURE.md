@@ -122,7 +122,10 @@ stateDiagram-v2
   and Keys, `#` overlays title and position, `*` reveals what a lens hid,
   the green call key of Nokia phones sends Enter, left and right open
   the previous and the next pane. On the 2.0 build it is painted in the
-  theme Settings chose, amber, green or paper. It shows its own pane's
+  theme Settings chose, amber, green, paper or blue. On a screen wide
+  enough a second pane view is drawn beside it or under it, each the
+  other's `other`; the one on the display has the focus and paints both
+  (see [two tiles](features/tiles.md)). It shows its own pane's
   rows or nothing: a canvas is made afresh per pane, a late answer for
   another pane is dropped, a pane that is gone (`404`) closes with a
   word and the list is read again; while it has nothing of its own the

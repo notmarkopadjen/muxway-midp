@@ -369,6 +369,7 @@ sequenceDiagram
 | `7` | Messages (MIDP 2.0 build): see [messages](messages.md) |
 | `9` | Inbox (MIDP 2.0 build): see [the inbox](inbox.md) |
 | `0` | Keys (writable panes) |
+| `4` / `6` | with [two tiles](tiles.md) open: move the focus to the other one (MIDP 2.0 build) |
 | `#` | show or hide the title and scroll position |
 | `*` | show or hide what a [lens](lenses.md) hid (footer, status) |
 | joystick left / right | the previous / the next pane of the list, round at either end; a parked pane opens and wakes as from the list |
@@ -377,7 +378,9 @@ sequenceDiagram
 The same list is printed at the bottom of Settings. The left soft key menu
 still offers Reply, Keys, Image (MIDP 2.0), Refresh, Auto, Mail (MIDP
 2.0, see [messages](messages.md)), Pane, Later or Wake (writable panes,
-MIDP 2.0, see [later](later.md)), Commands (below), Back, Settings, and
+MIDP 2.0, see [later](later.md)), Commands (below), Back, Settings,
+Split on a screen wide enough or Unsplit and Arrange while two panes are
+open (MIDP 2.0, see [two tiles](tiles.md)), and
 on the 2.0 build Close (a writable pane on a host that closes, see [new
 panes](new-panes.md)).
 
@@ -397,9 +400,15 @@ lines sent before.
 ## Theme
 
 Settings has **Theme** on the MIDP 2.0 build: **Amber** (the default),
-**Green** or **Paper**, the guideline's tokens for the pane's canvas:
-amber ink on a near-black ground, phosphor green on black, dark ink on
-paper. The overlay's bars are inverted in the same two colours, and
+**Green**, **Paper** or **Blue**, the guideline's tokens for the pane's
+canvas: amber ink on a near-black ground, phosphor green on black, dark
+ink on paper, and a pale ink (`e6eeff`) on a flat deep blue (`123a8c`,
+about 9:1). Blue is for a phone that draws its own title and soft key
+bars in blue, as S60 does: between them the canvas then reads as part of
+the phone and not as a black window. It takes the dark themes' set of
+directory hues; `azure` and `blue` are faint on it (about 3:1), which a
+bar can afford and text never has to. The overlay's bars are inverted in
+the same two colours, and
 the wait mark is a ring turning in the ink. The phone's own lists and
 forms keep the phone's look. The MIDP 1.0 build is black on white: its
 screen is monochrome.
@@ -483,6 +492,15 @@ scroll position, for a phone with no console; and in the trace, as
 `Grid: 160x29 in 800x352`, for a test. The MIDP 1.0 build says it in
 neither: 96x65 has no room for the words, the 30 KiB cap no room for the
 bytes, and that build has only ever had the one screen.
+
+Read off a Nokia E90 itself (S60 3rd Edition FP1, 2026-12-07), the foot
+says `57x12` on the 800x352 inner screen and `21x12` on the 240x320 cover
+screen: a third of the emulator's columns and under half its rows, in a
+larger face than the emulator's. The columns are counted in widths of
+`M`, and the phone's face is proportional (see Wrapping above), so a
+row holds more than the foot says: about ninety characters of ordinary
+prose inside, about thirty on the cover. A terminal row of prose fits the
+inner screen uncut; on the cover it is cut, mid-word, into three.
 
 ```mermaid
 flowchart TD

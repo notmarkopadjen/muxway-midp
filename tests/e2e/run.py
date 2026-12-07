@@ -1569,7 +1569,15 @@ def f41(run, name, profile):
     phone.shot("overlay-read-only")
 
 
-@test("F43", "Theme: green and paper chosen in Settings paint the pane; the choice is kept across a restart", "e2e-ui", profiles=("midp2",))
+def colour_share(path, rgb):
+    """The share of a screenshot's pixels that are exactly one colour."""
+    out = subprocess.run(["convert", str(path), "-fill", "black", "+opaque", "#" + rgb, "-fill", "white", "-opaque", "#" + rgb,
+                          "-format", "%[fx:mean]", "info:"], capture_output=True, text=True).stdout
+    return float(out or 0)
+
+
+@test("F43", "Theme: green, paper and blue chosen in Settings paint the pane; the choice is kept across a restart", "e2e-ui",
+      profiles=("midp2", ("midp2", "e90")))
 def f43(run, name, profile):
     logs = run.logs(name)
     core = Core(run, run.binary, logs).start()
@@ -1577,7 +1585,7 @@ def f43(run, name, profile):
     tok = core.token()
     relay = Relay(core.url, logs, "normal")
     run.cleanups.append(relay.close)
-    home = Path(run.tmp) / f"home-{name}"
+    home = Path(run.tmp) / f"home-{name}-{profile}-{run.device}"
     home.mkdir()
     phone = Phone(run, name, profile, {"Muxway-Server": relay.url, "Muxway-Token": tok}, home=home)
     run.cleanups.append(phone.close)
@@ -1587,7 +1595,7 @@ def f43(run, name, profile):
     # Server, token, width, refresh, the three Text entries, then the themes. The emulator enters a
     # group at its chosen entry, so paper is one Down from green, as green was from amber; a Down more
     # would leave the themes for the box after them.
-    for downs, theme, shot in ((8, 1, "green"), (8, 2, "paper")):
+    for downs, theme, shot in ((8, 1, "green"), (8, 2, "paper"), (8, 3, "blue")):
         phone.pick("Settings")
         phone.expect(r"^Settings: ", "settings")
         phone.key(*(["Down"] * downs))
@@ -1600,11 +1608,21 @@ def f43(run, name, profile):
         phone.expect(r"^work/0\.0: ", "content", after=n)
         time.sleep(1)
         phone.shot(shot)
+    # Blue is a flat ground with a pale ink: the screenshot holds both, the ground over most of the screen.
+    blue = run.shots[(name, phone.label)][-1]
+    ground, ink = colour_share(blue, "123a8c"), colour_share(blue, "e6eeff")
+    check(ground > 0.05, f"blue's ground covers {ground:.4f} of the shot")
+    phone.click("pound")
+    phone.expect(r"^Info on", "the overlay on blue")
+    time.sleep(1)
+    phone.shot("blue-overlay")
+    over = colour_share(run.shots[(name, phone.label)][-1], "e6eeff")
+    check(over > 0.01 and over > ink * 3, f"the overlay's rows are not the ink's: {over:.4f} of the shot, {ink:.4f} without it")
     phone.close()
     phone = Phone(run, name, profile, {"Muxway-Server": relay.url, "Muxway-Token": tok}, home=home)
     run.cleanups.append(phone.close)
     open_pane(phone)
-    phone.expect(r"^Theme 2$", "paper kept across the restart")
+    phone.expect(r"^Theme 3$", "blue kept across the restart")
 
 
 @test("F44", "The inbox on a read-only pane with choices: the row opens the pane, nothing is offered", "e2e-ui", profiles=("midp2",))
@@ -2384,7 +2402,7 @@ def f54(run, name, profile):
     n = len(phone.trace())
     phone.pick("Settings")
     phone.expect(r"^Brief on$", "the setting, on", after=n)
-    phone.key(*(["Down"] * 10))  # server, token, width, refresh, three Text entries, three themes, then the box
+    phone.key(*(["Down"] * 11))  # server, token, width, refresh, three Text entries, four themes, then the box
     phone.shot("settings")
     phone.click("select")
     phone.click("right")  # OK
@@ -2595,6 +2613,395 @@ def f57(run, name, profile):
     phone.expect(r"^Split 201$", "made", after=n)
     check(splits(relay, m) == [b'{"direction":"h"}'], f"the split: {splits(relay, m)}")
     check(pane_count(core) == 5, f"{pane_count(core)} panes, expected the two and three made")
+
+
+# --- two tiles ------------------------------------------------------------------------
+
+WIDE = (("midp2", "e90"),)
+
+
+def tile_menu(phone, split=True):
+    """The writable pane's menu while two tiles are open (or, split=False, where a second fits)."""
+    return harness.tiled(harness.PANE_MENU[phone.profile], split)
+
+
+def pane_text(core, target):
+    return core.tmux_cmd("capture-pane", "-p", "-t", target)
+
+
+def ran(text, word):
+    """True when a pane's screen holds the word on a row of its own: echo's output, not the line that was typed.
+    The texts typed here have no shifted characters: the emulator loses those now and then after a change of screen."""
+    return any(row.strip() == word for row in text.split("\n"))
+
+
+def addr(pane):
+    return HOST + "/work/" + pane.replace(".", r"\.")
+
+
+def split(phone, second="0.1", downs=1):
+    """From the first pane's view: Split, then the pick. The picked pane opens beside it, in the second place, with the focus."""
+    phone.expect(r"^Tiles 1$", "Split offered on a wide screen")
+    n = len(phone.trace())
+    phone.pick("Split")
+    phone.expect(r"^Split pick$", "the picker", after=n)
+    time.sleep(1)
+    phone.key(*(["Down"] * downs))
+    phone.click("select")
+    phone.expect(r"^Split " + addr("0.0") + " " + addr(second) + "$", "two tiles", after=n)
+    phone.expect(r"^work/" + second.replace(".", r"\.") + ": ", "the second pane's rows", after=n)
+    phone.expect(r"^Side: ", "the first pane drawn beside it", after=n)
+    phone.expect(r"^Tiles 2$", "Unsplit and Arrange on the menu", after=n)
+    time.sleep(1)
+
+
+def two_open(run, name, profile, before=None, **kw):
+    core, relay, phone, tok = setup(run, name, profile, before=before or second_pane, **kw)
+    phone.expect(r"^Panes: .*test-pane-2", "two panes")
+    phone.click("select")
+    phone.expect(r"^work/0\.0: ", "the first pane")
+    return core, relay, phone, tok
+
+
+def focus(phone, key, pane, word="writable"):
+    n = len(phone.trace())
+    phone.click(key)
+    phone.expect(r"^Focus " + addr(pane) + " " + word + "$", f"the focus on {pane}", after=n)
+    time.sleep(1.5)  # the emulator changes screens on a thread of its own: a menu opened at once is the old screen's
+    return n
+
+
+def grids(phone, after=0):
+    """The grids measured since the n-th trace line: (columns, rows, width, height)."""
+    out = []
+    for l in phone.trace()[after:]:
+        m = re.match(r"Grid: (\d+)x(\d+) in (\d+)x(\d+)$", l)
+        if m:
+            out.append(tuple(int(x) for x in m.groups()))
+    return out
+
+
+@test("S40", "Of two tiles only the focused one is typed into; moving the focus sends nothing, and it does not move while an input is on its way",
+      "e2e-security", profiles=WIDE)
+def s40(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile)
+    split(phone)
+    # The focus is on the second tile: what is typed lands there and nowhere else.
+    m = len(relay.requests)
+    reply(phone, "echo b-one")
+    wait_for("the output in the second pane", lambda: ran(pane_text(core, "work:0.1"), "b-one"))
+    time.sleep(1)
+    check("echo b" not in core.pane(), "the text reached the pane beside the focused one")
+    sent = inputs(relay, m)
+    check(len(sent) == 2 and all("/work/0.1/input" in p for p in sent), f"posted: {sent}")
+    # Moving the focus is not an input.
+    m = len(relay.requests)
+    focus(phone, "k4", "0.0")
+    time.sleep(1)
+    check(not [r for r in relay.requests[m:] if r["method"] != "GET"], "moving the focus sent something")
+    phone.shot("focus-first")
+    m = len(relay.requests)
+    reply(phone, "echo a-two")
+    wait_for("the output in the first pane", lambda: ran(core.pane(), "a-two"))
+    time.sleep(1)
+    check("echo a" not in pane_text(core, "work:0.1"), "the text reached the pane beside the focused one")
+    sent = inputs(relay, m)
+    check(len(sent) == 2 and all("/work/0.0/input" in p for p in sent), f"posted: {sent}")
+    # A text and its Enter are two requests. While they are on their way the focus cannot move, so
+    # the Enter can never reach another pane than its text.
+    relay.mode = "slow-input"
+    n, m = len(phone.trace()), len(relay.requests)
+    reply(phone, "echo c-six")
+    time.sleep(1.5)
+    phone.click("k6")
+    phone.expect(r"^Focus held$", "the focus kept while the input is out", after=n)
+    wait_for("the output in the first pane", lambda: ran(core.pane(), "c-six"), 30)
+    relay.mode = "normal"
+    time.sleep(1)
+    sent = inputs(relay, m)
+    check(len(sent) == 2 and all("/work/0.0/input" in p for p in sent), f"posted: {sent}")
+    check("echo c" not in pane_text(core, "work:0.1"), "half of an input reached the other pane")
+    check(not any(l.startswith("Focus " + HOST) for l in phone.trace()[n:]), "the focus moved under an input")
+    phone.shot("held")
+
+
+@test("S45", "A step to the next pane while a text is on its way is ignored: the Enter goes where the text went",
+      "e2e-security")
+def s45(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, before=second_pane)
+    phone.expect(r"^Panes: .*test-pane-2", "two panes")
+    phone.click("select")
+    phone.expect(r"^work/0\.0: ", "the first pane")
+    time.sleep(1)
+    relay.mode = "slow-input"
+    n, m = len(phone.trace()), len(relay.requests)
+    reply(phone, "echo s-ten")
+    time.sleep(1.5)
+    phone.key("Right")  # the next pane, while the text is out and its Enter is still to come
+    wait_for("the output in the first pane", lambda: ran(core.pane(), "s-ten"), 30)
+    relay.mode = "normal"
+    time.sleep(1)
+    sent = inputs(relay, m)
+    check(len(sent) == 2 and all("/work/0.0/input" in p for p in sent), f"posted: {sent}")
+    check("echo s" not in pane_text(core, "work:0.1"), "half of an input reached the next pane")
+    check(not any(l.startswith("View " + HOST + "/work/0.1") for l in phone.trace()[n:]), "the view stepped away under an input")
+    phone.shot("held")
+    # Once it is answered the step works as ever.
+    n = len(phone.trace())
+    phone.key("Right")
+    phone.expect(r"^View " + addr("0.1"), "the next pane, after the answer", after=n)
+
+
+@test("S41", "A tile the token may only read offers no way to type while it has the focus; the writable one beside it still does",
+      "e2e-security", profiles=WIDE)
+def s41(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile, write=f"{HOST}/work/0.0")
+    phone.expect(r"^Tiles 1$", "Split offered")
+    n = len(phone.trace())
+    phone.pick("Split")
+    phone.expect(r"^Split pick$", "the picker", after=n)
+    time.sleep(1)
+    phone.key("Down")
+    phone.click("select")
+    phone.expect(r"^View " + addr("0.1") + " read-only", "the second tile is read-only", after=n)
+    phone.expect(r"^work/0\.1: ", "its rows", after=n)
+    time.sleep(1)
+    n, m = len(phone.trace()), len(relay.requests)
+    for key in ("k5", "k0", "k3"):  # Reply, Keys, Image
+        phone.click(key)
+    time.sleep(1.5)
+    said = [l for l in phone.trace()[n:] if re.match(r"(Reply|Keys|Image|Gallery|Camera)", l)]
+    check(not said, f"a read-only tile offered input: {said}")
+    check(not [r for r in relay.requests[m:] if r["method"] != "GET"], "something was posted from a read-only tile")
+    phone.shot("read-only-focused")
+    focus(phone, "k4", "0.0")
+    n = len(phone.trace())
+    phone.click("k5")
+    phone.expect(r"^Reply$", "Reply on the writable tile", after=n)
+    phone.type("echo w-nine")
+    m = len(relay.requests)
+    phone.click("right")  # Send
+    wait_for("the output in the writable pane", lambda: ran(core.pane(), "w-nine"))
+    time.sleep(1)
+    check(all("/work/0.0/input" in p for p in inputs(relay, m)), f"posted: {inputs(relay, m)}")
+    check("echo w" not in pane_text(core, "work:0.1"), "the read-only pane was typed into")
+
+
+@test("S42", "The other tile answered by a stranger, then gone: that tile closes with a word, nothing of the stranger is drawn and the focused pane stays",
+      "e2e-security", profiles=WIDE)
+def s42(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile)
+    split(phone)
+    focus(phone, "k4", "0.0")
+    relay.mode = "lie-pane-side"
+    n = len(phone.trace())
+    phone.click("k1")  # refresh: the focused tile, then the other
+    phone.expect(r"^Stranger %999999 at " + addr("0.1") + ", tile closed$", "the stranger seen", after=n)
+    phone.expect(r"^Unsplit " + addr("0.0") + "$", "one tile again", after=n)
+    phone.expect(r"^Alert: The other pane is gone", "said", after=n)
+    check(not any(l.startswith("work/0.1: ") or l.startswith("Side: ") for l in phone.trace()[n:]), "the stranger's rows were drawn")
+    phone.shot("stranger")
+    dismiss(phone)
+    relay.mode = "normal"
+    check(phone.rows()[-1].startswith("$"), f"the focused pane lost its rows: {phone.rows()[-1]!r}")
+    # Split again; now the second pane ends on the host.
+    n = len(phone.trace())
+    phone.expect(r"^Tiles 1$", "Split offered again", after=n - 30)
+    phone.pick("Split")
+    phone.expect(r"^Split pick$", "the picker", after=n)
+    time.sleep(1)
+    phone.click("select")  # the cursor is still on the second pane
+    phone.expect(r"^Split " + addr("0.0") + " " + addr("0.1") + "$", "two tiles", after=n)
+    phone.expect(r"^Side: ", "both drawn", after=n)
+    time.sleep(1)
+    focus(phone, "k4", "0.0")
+    core.tmux_cmd("kill-pane", "-t", "work:0.1")
+    time.sleep(1.5)
+    n = len(phone.trace())
+    phone.click("k1")
+    phone.expect(r"^Gone 40[34] at " + addr("0.1") + ", tile closed$", "the pane gone", after=n)
+    phone.expect(r"^Alert: The other pane is gone", "said", after=n)
+    dismiss(phone)
+    phone.shot("gone")
+    n = len(phone.trace())
+    phone.click("k1")
+    phone.expect(r"^work/0\.0: ", "the pane that stands is read as before", after=n)
+
+
+@test("S43", "A hostile pane as the other tile (a megabyte, bad UTF-8, control characters, a row of four thousand): survived, inside its own tile",
+      "e2e-security", profiles=WIDE)
+def s43(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile)
+    split(phone)
+    focus(phone, "k4", "0.0")
+    relay.mode = "garbage-side"
+    n = len(phone.trace())
+    phone.click("k1")
+    phone.expect(r"^Side: ", "the hostile rows drawn", after=n)
+    time.sleep(2)
+    phone.shot("hostile-side")
+    side = [l for l in phone.trace()[n:] if l.startswith("Side: ")][-1][6:].split("|")
+    mine = phone.rows()
+    # The two tiles are a pixel apart in width; rows of one letter are as wide as rows get in this face.
+    cols = max(g[0] for g in grids(phone)[-2:])
+    runs = [r for r in side if r and set(r) <= set("Wx")]
+    check(runs and max(len(r) for r in runs) <= cols, f"a hostile row is wider than its tile's {cols} columns")
+    check(not any(c in r for r in side for c in "\x1b\x07\x00\r"), "a control character reached the screen")
+    check(not any("WWWW" in r or "xxxx" in r for r in mine), "the hostile pane's rows are in the focused tile")
+    check(mine[-1].startswith("$"), f"the focused pane lost its rows: {mine[-1]!r}")
+    # Still usable: onto the hostile tile and back.
+    focus(phone, "k6", "0.1")
+    time.sleep(1)
+    phone.shot("hostile-focused")
+    focus(phone, "k4", "0.0")
+    relay.mode = "normal"
+    n = len(phone.trace())
+    phone.click("k1")
+    phone.expect(r"^work/0\.0: ", "the first pane read again", after=n)
+
+
+@test("S44", "A split refresh asks for the two panes and nothing else, the focused first, on the paths a relay forwards; a revoked token ends it with one word",
+      "e2e-security", profiles=WIDE)
+def s44(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile)
+    split(phone)
+    n, m = len(phone.trace()), len(relay.requests)
+    phone.click("k1")
+    phone.expect(r"^work/0\.1: ", "the focused tile read", after=n)
+    time.sleep(2.5)
+    asked = [(r["method"], r["path"]) for r in relay.requests[m:]]
+    query = r"\?lines=120&width=400$"
+    check(len(asked) == 2 and all(method == "GET" for method, _ in asked), f"asked: {asked}")
+    check(re.search(r"^/v1/panes/" + addr("0.1") + query, asked[0][1]) and re.search(r"^/v1/panes/" + addr("0.0") + query, asked[1][1]),
+          f"not the focused pane then the other, as a read asks: {asked}")
+    allowed = re.compile(r"^/v1/(hosts|panes|inbox|talk|desk)$|^/v1/panes/[^/]+/[^/]+/[^/]+(/(input|answer|files|later|mail|close))?$")
+    check(all(allowed.match(r["path"].split("?")[0]) for r in relay.requests), "a path no relay forwards was asked for")
+    core.revoke_all()
+    n = len(phone.trace())
+    phone.click("k1")
+    phone.expect(r"^Alert: Token refused\. Enter a new one", "the refusal", after=n)
+    time.sleep(2)
+    refused = [l for l in phone.trace()[n:] if l.startswith("Alert: ")]
+    check(len(refused) == 1, f"said more than once: {refused}")
+    check(tok not in "\n".join(phone.trace()), "the token is in the trace")
+    phone.shot("refused")
+
+
+@test("F58", "Two tiles: side by side, one above the other, each with its own grid; 4 and 6 move the focus, the overlay says which; Unsplit; the arrangement is kept",
+      "e2e-ui", profiles=WIDE)
+def f58(run, name, profile):
+    logs = run.logs(name)
+    core = Core(run, run.binary, logs).start()
+    run.cleanups.append(core.close)
+    second_pane(core)
+    tok = core.token()
+    relay = Relay(core.url, logs, "normal")
+    run.cleanups.append(relay.close)
+    home = Path(run.tmp) / f"home-{name}-{profile}-{run.device}"
+    home.mkdir()
+    props = {"Muxway-Server": relay.url, "Muxway-Token": tok}
+    phone = Phone(run, name, profile, props, home=home)
+    run.cleanups.append(phone.close)
+    phone.expect(r"^Panes: .*test-pane-2", "two panes")
+    phone.click("select")
+    phone.expect(r"^work/0\.0: ", "the first pane")
+    time.sleep(1)
+    whole = grids(phone)[-1]
+    n = len(phone.trace())
+    split(phone)
+    phone.shot("tiles-row")
+    row = grids(phone, n)
+    check(len(row) >= 2, f"two tiles measured {row}")
+    for cols, rows, w, h in row[-2:]:
+        check(abs(w * 2 + 1 - whole[2]) <= 1 and h == whole[3], f"a tile of a row is {w}x{h} in a screen of {whole[2]}x{whole[3]}")
+        check(rows == whole[1] and cols * 2 <= whole[0], f"a tile of a row holds {cols}x{rows}, the screen {whole[0]}x{whole[1]}")
+    print(f"    tiles on {phone.device}: one pane {whole[0]}x{whole[1]}, in a row {row[-1][0]}x{row[-1][1]}", flush=True)
+    # The overlay: both headers, the focused tile's inverted; its foot says the tile's own grid.
+    n = len(phone.trace())
+    phone.click("pound")
+    phone.expect(r"^Info on: > test-pane-2 \(bash\)", "the overlay names the focused pane", after=n)
+    time.sleep(1)
+    phone.shot("tiles-row-overlay")
+    phone.click("pound")
+    phone.expect(r"^Info off", "overlay off", after=n)
+    focus(phone, "k4", "0.0")
+    phone.shot("tiles-focus-first")
+    focus(phone, "k6", "0.1")
+    phone.shot("tiles-focus-second")
+    # One above the other.
+    n = len(phone.trace())
+    phone.pick("Arrange", tile_menu(phone))
+    phone.expect(r"^Arrange column$", "a column", after=n)
+    wait_for("both tiles measured again", lambda: len(grids(phone, n)) >= 2)
+    time.sleep(1)
+    phone.shot("tiles-column")
+    for cols, rows, w, h in grids(phone, n)[-2:]:
+        check(w == whole[2] and abs(h * 2 + 1 - whole[3]) <= 1, f"a tile of a column is {w}x{h} in a screen of {whole[2]}x{whole[3]}")
+        check(cols == whole[0] and rows * 2 <= whole[1], f"a tile of a column holds {cols}x{rows}, the screen {whole[0]}x{whole[1]}")
+    print(f"    tiles on {phone.device}: in a column {grids(phone, n)[-1][0]}x{grids(phone, n)[-1][1]}", flush=True)
+    # Unsplit closes the tile without the focus: the second pane stays, alone and whole.
+    n = len(phone.trace())
+    phone.pick("Unsplit", tile_menu(phone))
+    phone.expect(r"^Unsplit " + addr("0.1") + "$", "one tile", after=n)
+    wait_for("the pane measured whole again", lambda: grids(phone, n)[-1:] == [whole])
+    phone.expect(r"^Tiles 1$", "Split back on the menu", after=n)
+    check(not any(l.startswith("Side: ") for l in phone.trace()[n:]), "a tile was still drawn beside it")
+    time.sleep(1)
+    phone.shot("unsplit")
+    # The arrangement is the phone's to keep.
+    phone.close()
+    phone = Phone(run, name, profile, props, home=home)
+    run.cleanups.append(phone.close)
+    phone.expect(r"^Panes: .*test-pane-2", "two panes after the restart")
+    phone.click("select")
+    phone.expect(r"^work/0\.0: ", "the first pane")
+    time.sleep(1)
+    n = len(phone.trace())
+    split(phone)
+    check(all(g[2] == whole[2] for g in grids(phone, n)[-2:]), f"not a column after the restart: {grids(phone, n)}")
+    phone.shot("column-kept")
+
+
+@test("F59", "No Split where two tiles do not fit: the menu is the one it was, and 4 and 6 do nothing new", "e2e-ui", profiles=("midp2",))
+def f59(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile)
+    time.sleep(2)
+    check(not any(re.match(r"Tiles [12]$", l) for l in phone.trace()), "Split was offered on a narrow screen")
+    n = len(phone.trace())
+    phone.pick("Settings")  # where it always was
+    phone.expect(r"^Settings: ", "Settings, by its place on the menu", after=n)
+    check(not any(l.startswith(("Split", "Focus")) for l in phone.trace()), "a narrow screen was split")
+    phone.shot("narrow")
+
+
+@test("F60", "A step to the list's neighbour moves the focused tile alone and steps over the pane beside it; the list opens a pane alone",
+      "e2e-ui", profiles=WIDE)
+def f60(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile, before=three_panes)
+    split(phone)
+    n = len(phone.trace())
+    phone.key("Right")
+    phone.expect(r"^View " + addr("0.2"), "the focused tile steps to the third pane", after=n)
+    phone.expect(r"^work/0\.2: ", "its rows", after=n)
+    phone.expect(r"^Side: ", "the first pane still beside it", after=n)
+    time.sleep(1)
+    phone.shot("stepped")
+    n = len(phone.trace())
+    phone.key("Right")  # the next is the pane beside it: stepped over
+    phone.expect(r"^View " + addr("0.1"), "over the first pane to the second", after=n)
+    phone.expect(r"^work/0\.1: ", "its rows", after=n)
+    check(not any(l.startswith("Unsplit") for l in phone.trace()), "a step closed the split")
+    time.sleep(1)
+    # Back to the list, and a pane from there: alone.
+    n = len(phone.trace())
+    phone.pick("Back", tile_menu(phone))
+    phone.expect(r"^Unsplit ", "Back ends the split", after=n)
+    phone.expect(r"^Panes: ", "the list", after=n)
+    phone.click("select")
+    phone.expect(r"^work/0\.\d: ", "a pane", after=n)
+    time.sleep(1.5)
+    check(not any(l.startswith(("Side: ", "Split ")) for l in phone.trace()[n:]), "a pane from the list opened beside another")
+    phone.shot("alone")
 
 
 def unit_tests(run, results):

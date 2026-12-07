@@ -211,6 +211,16 @@ Deviations and measurements:
 - **The measured grids.** `35x14 in 176x176` on the emulator's default
   screen, `160x29 in 800x352` on the wide one. The columns are the host
   JVM's monospace face, not a handset's: the phone will say its own.
+- **The handset's own grid (2026-12-07).** The E90 arrived and the foot of
+  its overlay says `57x12` on the inner screen and `21x12` on the cover
+  screen, not `160x29`. Its face is proportional and larger than the
+  emulator's, so the columns are a floor: a row of prose holds about
+  ninety characters inside and about thirty on the cover. Twelve rows of
+  about ninety is still a terminal's width read uncut, which was the
+  point of the target, but a full screen is about a quarter of what the
+  emulator showed, and the `Ui.LINES` sum above should be redone with
+  these numbers. Both screens were read by eye off the phone; no test
+  can reach them.
 - **`Ui.LINES` was left alone, as planned.** A pane read in these tests
   carries only the fixture's rows, so the run measured no meaningful
   difference in bytes; the number to watch is rows times columns, and at
