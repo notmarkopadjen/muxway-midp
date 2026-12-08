@@ -3222,6 +3222,8 @@ def s47(run, name, profile):
     n, m = len(phone.trace()), len(relay.requests)
     press(phone, "echo c-six")
     phone.key("Return")
+    # Four seconds a request: the text, the Enter and six Lefts outlast the menu's careful pick.
+    phone.xdo("key", "--delay", "100", *(["Left"] * 6))
     phone.pick("Other pane", menu_direct(phone, "direct", tiles=True))
     phone.expect(r"^Focus held$", "the focus kept while keys wait", after=n)
     relay.mode = "normal"
