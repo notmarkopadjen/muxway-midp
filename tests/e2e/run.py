@@ -2,10 +2,16 @@
 """Runs the end-to-end suite and writes the run directory:
 summary.md, results.xml (JUnit), report/index.html, logs/, screens/.
 
-    tests/e2e/run.py <run directory> <muxway binary> [test id ...]
+    tests/e2e/run.py [-j N] <run directory> <muxway binary> [test id ...]
+
+With -j N above 1 the emulator tests are shared out among N workers, each
+with an X display, emulators, hubs and tmux servers of its own, in shares of
+about equal time by what the tests took in the last run; the run directory
+and its report are one, as for a run in one process.
 """
 
 import html
+import json
 import os
 import re
 import shutil
@@ -33,7 +39,7 @@ def test(tid, title, kind, profiles=("midp1", "midp2")):
 
 
 class Run:
-    def __init__(self, out, binary):
+    def __init__(self, out, binary, display=True):
         self.out = Path(out)
         self.binary = binary
         self.tmp = tempfile.mkdtemp(prefix="mxw-midp-")
@@ -41,14 +47,20 @@ class Run:
         self.secrets = []
         self.shots = {}
         self.cleanups = []
-        self.display = f":{90 + os.getpid() % 900}"
         # The device a test runs on, set by main() for the runs that ask for one; None is the default phone.
         self.device = None
-        # Wide enough for the widest device's window (the e90 skin is 820x696), which the
-        # smaller phones do not notice: every screenshot is cropped and every click is window-relative.
-        self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1400x900x24", "-nolisten", "tcp"],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(1)
+        self.xvfb = None
+        if display:
+            # A display no other X server holds: workers of one run start together.
+            n = 90 + os.getpid() % 900
+            while Path(f"/tmp/.X{n}-lock").exists() or Path(f"/tmp/.X11-unix/X{n}").exists():
+                n += 1
+            self.display = f":{n}"
+            # Wide enough for the widest device's window (the e90 skin is 820x696), which the
+            # smaller phones do not notice: every screenshot is cropped and every click is window-relative.
+            self.xvfb = subprocess.Popen(["Xvfb", self.display, "-screen", "0", "1400x900x24", "-nolisten", "tcp"],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(1)
 
     def logs(self, test):
         p = self.out / "logs" / test
@@ -64,7 +76,8 @@ class Run:
         self.shots.setdefault((test, profile), []).append(path)
 
     def close(self):
-        self.xvfb.terminate()
+        if self.xvfb:
+            self.xvfb.terminate()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
@@ -1598,7 +1611,7 @@ def f43(run, name, profile):
     for downs, theme, shot in ((8, 1, "green"), (8, 2, "paper"), (8, 3, "blue")):
         phone.pick("Settings")
         phone.expect(r"^Settings: ", "settings")
-        phone.key(*(["Down"] * downs))
+        phone.key(*(["Down"] * downs), confirm=False)
         phone.click("select")
         phone.click("right")  # OK
         phone.expect(r"^Theme " + str(theme) + "$", f"theme {theme} saved")
@@ -1772,10 +1785,16 @@ def f45(run, name, profile):
     phone.expect(r"^Alert: Pick a writable pane first", "a line is no pane")
     dismiss(phone)
     relay.hosts_flags = {HOST: "mail"}
+    n = len(phone.trace())
     phone.click("right")  # Refresh
-    time.sleep(2)
+    phone.expect(r"^Panes: ", "the list read again", after=n)
+    time.sleep(1)
+    # The list read again has the host's line chosen: a pane first. (Checked from here on only: the Confirm
+    # of the + pane before would match as well, and once did, while this pick met the host's line.)
+    phone.key("Down")
+    n = len(phone.trace())
     phone.pick_list("+ pane", PANES_MENU_SPLIT)
-    phone.expect(r"^Confirm New pane", "+ pane needs no flag")
+    phone.expect(r"^Confirm New pane", "+ pane needs no flag", after=n)
     phone.menu(0)  # Back
     posts = [r for r in relay.requests if r["method"] == "POST"]
     check(len(posts) == 3, f"{len(posts)} writes, expected the session, the split and the close")
@@ -2402,7 +2421,7 @@ def f54(run, name, profile):
     n = len(phone.trace())
     phone.pick("Settings")
     phone.expect(r"^Brief on$", "the setting, on", after=n)
-    phone.key(*(["Down"] * 11))  # server, token, width, refresh, three Text entries, four themes, then the box
+    phone.key(*(["Down"] * 11), confirm=False)  # server, token, width, refresh, three Text entries, four themes, then the box
     phone.shot("settings")
     phone.click("select")
     phone.click("right")  # OK
@@ -2646,7 +2665,7 @@ def split(phone, second="0.1", downs=1):
     phone.pick("Split")
     phone.expect(r"^Split pick$", "the picker", after=n)
     time.sleep(1)
-    phone.key(*(["Down"] * downs))
+    phone.down(downs)
     phone.click("select")
     phone.expect(r"^Split " + addr("0.0") + " " + addr(second) + "$", "two tiles", after=n)
     phone.expect(r"^work/" + second.replace(".", r"\.") + ": ", "the second pane's rows", after=n)
@@ -3089,41 +3108,147 @@ def report(run, results):
     return failed
 
 
+def run_one(run, t, entry, results):
+    """One test on one build, its result appended and printed."""
+    profile, run.device = entry if isinstance(entry, tuple) else (entry, None)
+    label = f"{profile}@{run.device}" if run.device else profile
+    name = f"{t['id']}_{t['fn'].__name__}"
+    start = time.time()
+    ok, message = True, ""
+    try:
+        t["fn"](run, name, profile)
+    except Exception as e:
+        ok = False
+        message = f"{e}\n{traceback.format_exc(limit=3)}" if not isinstance(e, Failure) else str(e)
+    finally:
+        for fn in reversed(run.cleanups):
+            try:
+                fn()
+            except Exception:
+                pass
+        run.cleanups.clear()
+    results.append({"id": t["id"], "test": name, "title": t["title"], "kind": t["kind"],
+                    "profile": label, "ok": ok, "message": message, "seconds": time.time() - start})
+    print(f"{'PASS' if ok else 'FAIL'} {name} [{label}] {message.splitlines()[0] if message else ''}", flush=True)
+
+
+def label_of(t, entry):
+    profile, device = entry if isinstance(entry, tuple) else (entry, None)
+    return f"{t['id']}_{t['fn'].__name__}", f"{profile}@{device}" if device else profile
+
+
+def last_times(out):
+    """Seconds per (test, build) from the newest earlier run's summary; empty when there is none."""
+    runs = sorted(p for p in out.parent.glob("*/summary.md") if p.parent != out)
+    times = {}
+    if runs:
+        for line in runs[-1].read_text().splitlines():
+            cells = [c.strip() for c in line.split("|")]
+            if len(cells) > 5 and cells[5].endswith("s"):
+                try:
+                    times[(cells[1], cells[2])] = float(cells[5][:-1])
+                except ValueError:
+                    pass
+    return times
+
+
+def shares(jobs, n, times):
+    """The jobs in n shares of about equal time: longest first, each to the share with the least so far.
+    A test the last run did not have counts 40 seconds."""
+    work = sorted(jobs, key=lambda j: -times.get(j[2], 40.0))
+    out = [[] for _ in range(n)]
+    load = [0.0] * n
+    for job in work:
+        i = load.index(min(load))
+        out[i].append(job)
+        load[i] += times.get(job[2], 40.0)
+    return [sorted(share) for share in out if share]
+
+
+def worker(spec_path):
+    """One share of a parallel run: its tests in its own process and X display; what the parent needs back
+    (results, screenshots, the run's secrets for the log search) goes to a file in the parent's private
+    directory, never to the run directory."""
+    spec = json.loads(Path(spec_path).read_text())
+    run = Run(spec["out"], spec["binary"])
+    results = []
+    try:
+        for ti, ei in spec["jobs"]:
+            t = TESTS[ti]
+            run_one(run, t, t["profiles"][ei], results)
+    finally:
+        run.close()
+        shots = [[k[0], k[1], [str(p) for p in v]] for k, v in run.shots.items()]
+        Path(spec["back"]).write_text(json.dumps({"results": results, "shots": shots, "secrets": run.secrets}))
+        os.chmod(spec["back"], 0o600)
+
+
+def parallel(run, jobs, n):
+    """Runs the jobs in n worker processes and gathers what they found into run and the results."""
+    private = tempfile.mkdtemp(prefix="mxw-midp-jobs-")
+    os.chmod(private, 0o700)
+    results = []
+    try:
+        procs = []
+        for k, share in enumerate(shares(jobs, n, last_times(run.out))):
+            spec = Path(private) / f"spec-{k}.json"
+            back = Path(private) / f"back-{k}.json"
+            spec.write_text(json.dumps({"out": str(run.out), "binary": run.binary, "back": str(back),
+                                        "jobs": [[ti, ei] for ti, ei, _ in share]}))
+            procs.append((subprocess.Popen([sys.executable, "-I", __file__, "--worker", str(spec)]), back, share))
+            time.sleep(2)  # the emulators' start-up is the heaviest moment: not all at once
+        for proc, back, share in procs:
+            proc.wait()
+            try:
+                got = json.loads(back.read_text())
+            except (OSError, ValueError):
+                # A worker that died says nothing: each of its tests without a result is a failure.
+                got = {"results": [], "shots": [], "secrets": []}
+            results += got["results"]
+            run.secrets += got["secrets"]
+            for test, label, paths in got["shots"]:
+                run.shots[(test, label)] = [Path(p) for p in paths]
+            done = {(r["test"], r["profile"]) for r in got["results"]}
+            for ti, ei, key in share:
+                if key not in done:
+                    t = TESTS[ti]
+                    results.append({"id": t["id"], "test": key[0], "title": t["title"], "kind": t["kind"],
+                                    "profile": key[1], "ok": False, "seconds": 0,
+                                    "message": f"no result: its worker ended with status {proc.returncode}"})
+    finally:
+        shutil.rmtree(private, ignore_errors=True)
+    return results
+
+
+def workers_default():
+    """Three where the machine has the cores for them, one core kept for the rest; one on a small machine."""
+    return max(1, min(3, (os.cpu_count() or 1) - 1))
+
+
 def main():
-    out, binary, only = sys.argv[1], sys.argv[2], set(sys.argv[3:])
-    run = Run(out, binary)
+    args = sys.argv[1:]
+    if args and args[0] == "--worker":
+        worker(args[1])
+        return
+    n = workers_default()
+    if len(args) > 1 and args[0] == "-j":
+        n = max(1, int(args[1]))
+        args = args[2:]
+    out, binary, only = args[0], args[1], set(args[2:])
+    jobs = [(ti, ei, label_of(t, entry)) for ti, t in enumerate(TESTS) if not only or t["id"] in only
+            for ei, entry in enumerate(t["profiles"])]
+    n = min(n, len(jobs)) or 1
+    run = Run(out, binary, display=n == 1)
     results = []
     try:
         unit_tests(run, results)
-        for t in TESTS:
-            if only and t["id"] not in only:
-                continue
-            for entry in t["profiles"]:
-                profile, run.device = entry if isinstance(entry, tuple) else (entry, None)
-                label = f"{profile}@{run.device}" if run.device else profile
-                name = f"{t['id']}_{t['fn'].__name__}"
-                start = time.time()
-                ok, message = True, ""
-                try:
-                    t["fn"](run, name, profile)
-                except Exception as e:
-                    ok = False
-                    message = f"{e}\n{traceback.format_exc(limit=3)}" if not isinstance(e, Failure) else str(e)
-                    try:
-                        Phone.shot  # a last screenshot of what the phone shows
-                    except Exception:
-                        pass
-                finally:
-                    for fn in reversed(run.cleanups):
-                        try:
-                            fn()
-                        except Exception:
-                            pass
-                    run.cleanups.clear()
-                results.append({"id": t["id"], "test": name, "title": t["title"], "kind": t["kind"],
-                                "profile": label, "ok": ok, "message": message, "seconds": time.time() - start})
-                print(f"{'PASS' if ok else 'FAIL'} {name} [{label}] {message.splitlines()[0] if message else ''}",
-                      flush=True)
+        if n == 1:
+            for ti, ei, _ in jobs:
+                run_one(run, TESTS[ti], TESTS[ti]["profiles"][ei], results)
+        else:
+            print(f"{len(jobs)} emulator tests in {n} workers", flush=True)
+            results += parallel(run, jobs, n)
+            print(f"{len(run.secrets)} tokens and keys gathered from the workers for the log search", flush=True)
         secrets_in_logs(run, results)
     finally:
         run.close()

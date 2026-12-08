@@ -618,12 +618,20 @@ WIDE_KEYPAD = {"k1": (290, 538), "k2": (410, 538), "k3": (530, 538), "k4": (290,
                "k7": (290, 614),
                "k8": (410, 614), "k9": (530, 614), "k0": (410, 652), "star": (290, 652), "pound": (530, 652)}
 SKINS = {
-    "default": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (110, 150), **KEYPAD},
-    "n96x65": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (88, 95), **KEYPAD},
-    "e90": {"left": (100, 453), "right": (720, 453), "select": (410, 473), "text": (200, 78), **WIDE_KEYPAD},
+    "default": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (110, 150),
+                "dup": (115, 302), "ddown": (115, 339), **KEYPAD},
+    "n96x65": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (88, 95),
+               "dup": (115, 302), "ddown": (115, 339), **KEYPAD},
+    "e90": {"left": (100, 453), "right": (720, 453), "select": (410, 473), "text": (200, 78),
+            "dup": (410, 445), "ddown": (410, 501), **WIDE_KEYPAD},
 }
 # How much of the root window a screenshot keeps, per device: the whole phone and no more.
 CROPS = {"default": "226x300+0+0", "n96x65": "226x300+0+0", "e90": "820x696+0+0"}
+# The strip the soft keys' labels are drawn in: a menu coming up says Back and Select there, and nothing else
+# on the screen (a list read again, the turning ring) touches it.
+LABELS = {"default": "180x18+24+266", "n96x65": "180x18+24+266", "e90": "804x18+8+409"}
+# The phone's screen within the window, where a list draws its chosen entry as a black bar.
+DISPLAYS = {"default": "176x200+25+64", "n96x65": "176x200+25+64", "e90": "796x350+12+54"}
 # What each screen gives a terminal: the most characters a drawn row may take, and the rows that
 # must fit. The grid belongs to the screen, not to the build, so a test that checks one reads
 # phone.device. The bounds are wide on purpose: the emulator's monospace face is the host JVM's,
@@ -698,7 +706,7 @@ class Phone:
         cmd.append(str(self.dir / f"{name}.jad"))
         self.proc = subprocess.Popen(cmd, stdout=open(self.out, "w"), stderr=subprocess.STDOUT,
                                      env={**os.environ, "DISPLAY": run.display})
-        wait_for("emulator window", lambda: self.window() is not None, 30)
+        wait_for("emulator window", lambda: self.window() is not None, 60)
         time.sleep(3)
         self.shot("launcher")
         self.click("right")  # Start
@@ -718,10 +726,17 @@ class Phone:
         self.xdo("mousemove", "--window", self.win, str(x), str(y), "click", "1")
         time.sleep(0.6)
 
-    def key(self, *names):
+    def key(self, *names, confirm=True):
+        """Keys pressed one by one. Up and Down are seen to change the screen before the next key, and pressed
+        again (twice at most) when nothing changed: on a busy machine the emulator drops a key now and then. A
+        key that changes nothing even then (the end of a list) is let be. confirm=False for a form, where a
+        Down may change nothing to be seen and a second one would go a field too far."""
         for n in names:
-            self.xdo("key", n)
-            time.sleep(0.3)
+            if confirm and n in ("Up", "Down"):
+                self.joystick(n, must=False)
+            else:
+                self.xdo("key", n)
+                time.sleep(0.3)
 
     def type(self, text):
         self.click("text")
@@ -730,13 +745,113 @@ class Phone:
         self.xdo("type", "--delay", "80", text)
         time.sleep(0.5)
 
+    def screen(self, crop=None):
+        """What the phone shows now, as raw pixels: for telling one screen from the next, never kept."""
+        out = subprocess.run(["import", "-window", "root", "-crop", crop or CROPS[self.device], "rgb:-"], capture_output=True,
+                             env={**os.environ, "DISPLAY": self.run.display}, check=False)
+        return out.stdout
+
+    def settle(self, before, timeout=10, crop=None):
+        """Waits until the screen is no longer before and has stopped changing: a screen the emulator brings
+        up on a thread of its own is there, whatever else the machine is doing. Three captures alike, so that
+        the turning ring of a request (eight frames, 150 ms each) is not taken for a screen at rest. False
+        when it never came."""
+        end = time.time() + timeout
+        seen = [before]
+        while time.time() < end:
+            time.sleep(0.15)
+            now = self.screen(crop)
+            seen = (seen + [now])[-3:]
+            if now != before and seen.count(now) == 3:
+                return True
+        return False
+
+    def rest(self, timeout=8):
+        """The screen once three captures in a row are alike: an alert going, a list coming back, are over.
+        After the timeout the screen as it is."""
+        end = time.time() + timeout
+        seen = [self.screen()]
+        while time.time() < end:
+            time.sleep(0.15)
+            seen = (seen + [self.screen()])[-3:]
+            if len(seen) == 3 and seen.count(seen[-1]) == 3:
+                break
+        return seen[-1]
+
     def menu(self, index):
-        """Open the left soft key's menu and choose its index-th entry."""
-        self.click("left")
-        time.sleep(2.5)  # a Down pressed before the menu is up lands on the first entry, or on none; a full run is slow, and slower beside another suite
-        for _ in range(index):
-            self.key("Down")
+        """Open the left soft key's menu and choose its index-th entry. A Down pressed before the menu is up
+        lands on the first entry, or on none, so the keys wait for the menu on screen, not for a fixed time."""
+        self.rest()
+        labels = LABELS[self.device]
+        before = self.screen(labels)
+        self.xdo("mousemove", "--window", self.win, *map(str, self.skin["left"]), "click", "1")
+        if not self.settle(before, crop=labels):
+            raise Failure("the menu did not come up")
+        self.down(index)
+        self.shot(f"menu-{index}")  # where the pick stands, so that a pick gone wrong shows in the report
         self.click("right")  # Select
+
+    def bar(self):
+        """Where the list on screen draws its chosen entry, and what the screen shows: (the middle row of the
+        black bar across it, the pixels), the row None while no entry is chosen (a menu just come up may draw
+        its entries before the bar)."""
+        crop = DISPLAYS[self.device]
+        w, h = map(int, crop.split("+")[0].split("x"))
+        px = self.screen(crop)
+        if len(px) < w * h * 3:
+            return None, px
+        rows = [y for y in range(h) if sum(1 for x in range(0, w, 4) if px[(y * w + x) * 3:(y * w + x) * 3 + 3] == b"\0\0\0")
+                > w // 4 * 0.4]
+        return (sum(rows) // len(rows) if rows else None), px
+
+    def down(self, n):
+        """Down n times in a list on screen, counted by the chosen entry moving, so that a pick by index cannot
+        land one entry short: a Down the emulator dropped is pressed again, and one that only chose the first
+        entry of a menu that came up with none chosen is not counted. A move is the bar going to another row,
+        or, in a list longer than the screen, the entries scrolling under a bar that stays at the bottom."""
+        def wait_move(last, timeout):
+            end = time.time() + timeout
+            while time.time() < end:
+                y, px = self.bar()
+                if y is not None and (last is None or y != last[0] or px != last[1]):
+                    # Moved; once more alike, so a screen half drawn is not taken for the next one's start.
+                    time.sleep(0.15)
+                    y2, px2 = self.bar()
+                    if (y2, px2) == (y, px):
+                        return y, px
+                time.sleep(0.15)
+            return None
+        spot = self.skin["ddown"]
+        at = wait_move(None, 4)
+        if at is None:
+            # No entry chosen yet: the first Down chooses the first entry.
+            self.xdo("mousemove", "--window", self.win, str(spot[0]), str(spot[1]), "click", "1")
+            at = wait_move(None, 3)
+            if at is None:
+                raise Failure("no entry of the list is chosen")
+        for i in range(n):
+            for attempt in range(3):
+                self.xdo("mousemove", "--window", self.win, str(spot[0]), str(spot[1]), "click", "1")
+                moved = wait_move(at, 3)
+                if moved is not None:
+                    at = moved
+                    break
+            else:
+                raise Failure(f"Down {i + 1} of {n} did not move the chosen entry")
+
+    def joystick(self, way, must):
+        """The skin's Up or Down button, clicked once the screen is at rest and again (twice at most) while
+        the screen does not change. A click is the emulator's own button, which a key of the X server is
+        not: a key reaches the window that has the focus, and a screen just brought up may not have it yet.
+        must: a press that changes nothing is a failure, not the end of a list."""
+        spot = self.skin["dup" if way == "Up" else "ddown"]
+        for attempt in range(3):
+            before = self.rest()
+            self.xdo("mousemove", "--window", self.win, str(spot[0]), str(spot[1]), "click", "1")
+            if self.settle(before, 3):
+                return
+        if must:
+            raise Failure(f"{way} did not move the highlight")
 
     def pick(self, entry, menu=None):
         """An entry of the writable pane's menu, by name; menu when the pane's differs from the usual one."""

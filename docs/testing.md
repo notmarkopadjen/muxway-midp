@@ -86,6 +86,49 @@ fetches the microemulator once into `lib/` (verified by SHA-256), and runs
 (MIDP 2.0 on the emulator's default screen). `scripts/e2e.sh S04 F08` runs
 chosen tests.
 
+### Workers
+
+`scripts/e2e.sh -j N` shares the emulator tests out among N worker
+processes; without `-j` there are three, or one fewer than the machine's
+cores where it has fewer than four, and `-j 1` runs them one after
+another in one process. Each worker starts an X display of its own, and
+every test already has its own hub, agent, tmux socket, relay and ports,
+so nothing is shared but the machine. The shares are of about equal time:
+each test's duration in the newest earlier run directory decides where it
+goes, longest first to the share with the least so far (40 seconds for a
+test that run did not have). Within a share the order is the suite's,
+security first. The unit tests and the search of every log for the run's
+tokens run once, in the parent, after the workers; the run directory,
+`summary.md`, `results.xml` and the report are one, as for a run in one
+process. A worker hands its results back through a file in a private
+directory of the parent's (mode 0700, removed at the end), since the list
+it hands back holds the run's tokens for that search: never through the
+run directory. A worker that dies leaves each of its tests without a
+result, and each is a failure.
+
+```mermaid
+flowchart LR
+    P[run.py -j 3] --> U[unit tests]
+    P --> S[shares by the last run's times]
+    S --> W1[worker 1: Xvfb, its tests]
+    S --> W2[worker 2: Xvfb, its tests]
+    S --> W3[worker 3: Xvfb, its tests]
+    W1 --> G[results, screenshots, tokens back to the parent]
+    W2 --> G
+    W3 --> G
+    G --> L[search every log for the tokens]
+    L --> O[summary.md, results.xml, report]
+```
+
+A menu is picked by index, so a Down pressed before the menu is on screen
+lands on the first entry, or on none. The emulator brings a screen up on
+a thread of its own, and on a busy machine (three workers, or another
+repository's suite beside this one) that takes longer than any fixed
+pause once did. `Phone.menu` therefore watches the screen: it captures
+the phone's pixels before the soft key, and presses Down only once the
+screen has changed and three captures in a row are alike, which the
+turning ring of a request never is.
+
 A build and a screen are two different things, and a test says so: a
 profile is either a build, `"midp2"`, or a build on another screen,
 `("midp2", "e90")`. The second runs the same `muxway.jar` on
