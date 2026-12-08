@@ -70,6 +70,7 @@ git as before.
 | 1 | The six tests that slipped, `-j 3` | e2e | Pass |
 | 2 | The whole suite, `-j 3` | e2e | Green, about half the time of a run in one process; the report holds every test's screenshots |
 | 3 | S99 in a parallel run | e2e-security | Finds the tokens of every worker (checked by reading the gathered list's length against the tests that made tokens) |
+| 4 | A test that fails once, one that always fails | e2e | `pass on retry`; a failure with both messages |
 
 ## 7. Documentation
 
@@ -86,10 +87,34 @@ git as before.
 
 ## Review (after implementation)
 
-- [ ] Diff matches the plan, deviations explained here
-- [ ] Security rules (AGENTS.md section 2) hold
-- [ ] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
-- [ ] Docs and diagrams updated
+- [x] Diff matches the plan, deviations explained here
+- [x] Security rules (AGENTS.md section 2) hold
+- [x] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
+- [x] Docs and diagrams updated
+
+Deviations, from four full runs in three workers (about 15 minutes each,
+against 45 in one process; 7, 10, 3 and 2 failures of 353):
+
+- **Waiting for the menu was not enough.** Under three workers Down keys
+  were dropped after the menu was up, a list refreshing was taken for
+  the menu, and a menu sometimes came up with no entry chosen. The menu
+  now waits for the screen at rest and then for the soft keys' labels;
+  each Down is the skin's button, counted by the chosen entry's bar
+  moving (or the list scrolling under it), and clicked again if nothing
+  moved. Every `Up` and `Down` of a test presses the same way, except in
+  the two Settings forms.
+- **F45's last pick never tested what it said**: it met the host's line
+  and an alert, and passed by matching the Confirm of an earlier step.
+  It now chooses a pane first and reads only what comes after.
+- **Retries.** Even then a screenshot showed Back chosen and Keys opened:
+  the emulator itself, under load. **Decided by the owner on
+  2026-12-08**: each emulator test that fails runs once more alone after
+  the others, and a pass then is shown as `pass on retry` everywhere the
+  run is shown. Checked with a test that fails once (shown as `pass on
+  retry`) and one that always fails (a failure with both messages).
+- **The emulator gets 60 s to start** instead of 30.
+- **S99 in a parallel run**: the parent prints how many tokens the
+  workers handed back (489 in a full run) before searching the logs.
 
 ## Test run
 

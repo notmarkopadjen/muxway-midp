@@ -124,10 +124,33 @@ A menu is picked by index, so a Down pressed before the menu is on screen
 lands on the first entry, or on none. The emulator brings a screen up on
 a thread of its own, and on a busy machine (three workers, or another
 repository's suite beside this one) that takes longer than any fixed
-pause once did. `Phone.menu` therefore watches the screen: it captures
-the phone's pixels before the soft key, and presses Down only once the
-screen has changed and three captures in a row are alike, which the
-turning ring of a request never is.
+pause once did. So `Phone.menu` watches the screen:
+
+- it waits for the screen to be at rest (three captures alike), presses
+  the soft key, and waits for the soft keys' labels to change: the menu's
+  are Back and Select, and nothing else on screen touches that strip;
+- each Down is a click on the skin's own Down button, which the emulator
+  takes whatever window has the X focus, and counts only once the black
+  bar of the chosen entry has moved, or the entries have scrolled under
+  it in a list longer than the screen; a Down that moved nothing is
+  clicked again, twice at most; a menu that came up with no entry chosen
+  gets one Down that is not counted;
+- a screenshot `menu-<index>` shows where the pick stood before Select.
+
+`Phone.key("Up")` and `Phone.key("Down")` press the same way, again while
+the screen does not change; in a form, where a Down may change nothing to
+be seen, tests pass `confirm=False`.
+
+Even so, on a loaded machine the emulator now and then acts on another
+entry than the one it draws: a screenshot has shown Back chosen and Keys
+opened. So **each emulator test that fails runs once more, alone, after
+all the others** (decided by the owner on 2026-12-08). One that passes
+then counts as passed and says so everywhere the run is shown: `pass on
+retry` in `summary.md` and in the recorded run, the totals line counts
+them, the report shows the first failure's message and both tries'
+screenshots, `results.xml` keeps the message as the test's output. One
+that fails again is a failure with both messages. Unit tests are never
+retried.
 
 A build and a screen are two different things, and a test says so: a
 profile is either a build, `"midp2"`, or a build on another screen,

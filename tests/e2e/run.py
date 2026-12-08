@@ -3067,18 +3067,22 @@ def secrets_in_logs(run, results):
 def report(run, results):
     passed = sum(r["ok"] for r in results)
     failed = len(results) - passed
+    retried = sum(1 for r in results if r["ok"] and r.get("retried"))
     order = lambda r: (0 if r["kind"] == "e2e-security" else 1 if r["kind"] == "unit" else 2, r["id"], r["profile"])
     results.sort(key=order)
     when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     md = [f"## Test run {run.out.name}", "",
-          f"**{'passed' if not failed else 'failed'}**: {len(results)} tests, {failed} failed. {when}", "",
+          f"**{'passed' if not failed else 'failed'}**: {len(results)} tests, {failed} failed"
+          f"{f', {retried} passed on retry' if retried else ''}. {when}", "",
           "| Test | Build | Kind | Result | Time |", "|---|---|---|---|---|"]
     for r in results:
-        md.append(f"| {r['test']} | {r['profile']} | {r['kind']} | {'pass' if r['ok'] else '**FAIL**'} | {r['seconds']:.1f}s |")
+        verdict = ("pass on retry" if r.get("retried") else "pass") if r["ok"] else "**FAIL**"
+        md.append(f"| {r['test']} | {r['profile']} | {r['kind']} | {verdict} | {r['seconds']:.1f}s |")
     (run.out / "summary.md").write_text("\n".join(md) + "\n")
     cases = []
     for r in results:
-        body = "" if r["ok"] else f'<failure message="failed">{sax.escape(r["message"])}</failure>'
+        body = (f'<system-out>{sax.escape(r["message"])}</system-out>' if r.get("retried") else "") if r["ok"] else \
+            f'<failure message="failed">{sax.escape(r["message"])}</failure>'
         cases.append(f'  <testcase name="{sax.escape(r["test"])} [{r["profile"]}]" classname="muxway-midp" '
                      f'time="{r["seconds"]:.3f}">{body}</testcase>')
     (run.out / "results.xml").write_text(
@@ -3093,12 +3097,13 @@ def report(run, results):
              "h1,h2{font-weight:normal;border-bottom:1px solid #3f3}.fail{color:#f33}"
              "img{border:1px solid #3f3;margin:4px;image-rendering:pixelated}pre{white-space:pre-wrap;color:#fa3}"
              f"</style><h1>muxway-midp test run {html.escape(run.out.name)}</h1>"
-             f"<p>{len(results)} tests, {failed} failed, {when}</p>"]
+             f"<p>{len(results)} tests, {failed} failed{f', {retried} passed on retry' if retried else ''}, {when}</p>"]
     for r in results:
         cls = "" if r["ok"] else " class=fail"
-        parts.append(f"<h2{cls}>[{'PASS' if r['ok'] else 'FAIL'}] {html.escape(r['test'])} "
+        tag = ("PASS ON RETRY" if r.get("retried") else "PASS") if r["ok"] else "FAIL"
+        parts.append(f"<h2{cls}>[{tag}] {html.escape(r['test'])} "
                      f"({html.escape(r['profile'])}): {html.escape(r['title'])}</h2>")
-        if not r["ok"]:
+        if not r["ok"] or r.get("retried"):
             parts.append(f"<pre>{html.escape(r['message'])}</pre>")
         for shot in run.shots.get((r["test"], r["profile"]), []):
             rel = os.path.relpath(shot, rep)
@@ -3220,6 +3225,38 @@ def parallel(run, jobs, n):
     return results
 
 
+def retry(run, results):
+    """Each emulator test that failed runs once more, alone, after all the others: on a loaded machine the
+    emulator now and then acts on another menu entry than the one it draws. Decided by the owner on
+    2026-12-08: a test that passes then counts as passed and says so wherever the run is shown ("pass on
+    retry" with the first failure's message); one that fails again is a failure with both messages."""
+    failed = [r for r in results if not r["ok"] and r["kind"] != "unit"]
+    if not failed:
+        return
+    print(f"{len(failed)} failed: each once more, alone", flush=True)
+    again = Run(run.out, run.binary) if run.xvfb is None else run
+    try:
+        for r in failed:
+            t = next(t for t in TESTS if t["id"] == r["id"] and label_of(t, t["profiles"][0])[0] == r["test"])
+            entry = next(e for e in t["profiles"] if label_of(t, e)[1] == r["profile"])
+            second = []
+            # The first try's screenshots stay in the report, the second's follow them.
+            again.shots[(r["test"], r["profile"])] = run.shots.get((r["test"], r["profile"]), [])
+            run_one(again, t, entry, second)
+            run.shots[(r["test"], r["profile"])] = again.shots[(r["test"], r["profile"])]
+            r["retried"] = True
+            r["seconds"] += second[0]["seconds"]
+            if second[0]["ok"]:
+                r["ok"] = True
+                r["message"] = "passed on retry; the first run failed: " + r["message"]
+            else:
+                r["message"] = "failed twice. First: " + r["message"] + "\nSecond: " + second[0]["message"]
+    finally:
+        if again is not run:
+            run.secrets += again.secrets
+            again.close()
+
+
 def workers_default():
     """Three where the machine has the cores for them, one core kept for the rest; one on a small machine."""
     return max(1, min(3, (os.cpu_count() or 1) - 1))
@@ -3245,10 +3282,12 @@ def main():
         if n == 1:
             for ti, ei, _ in jobs:
                 run_one(run, TESTS[ti], TESTS[ti]["profiles"][ei], results)
+            retry(run, results)
         else:
             print(f"{len(jobs)} emulator tests in {n} workers", flush=True)
             results += parallel(run, jobs, n)
             print(f"{len(run.secrets)} tokens and keys gathered from the workers for the log search", flush=True)
+        retry(run, results)
         secrets_in_logs(run, results)
     finally:
         run.close()
