@@ -360,6 +360,10 @@ sequenceDiagram
 
 ## Keypad
 
+On a phone opened onto a full keyboard (MIDP 2.0 build) the keys go to
+the pane as they are pressed, and this table is reached by **Shortcuts**
+on the menu: see [direct typing](direct.md).
+
 | Key | Does |
 |---|---|
 | `1` | refresh the pane |
@@ -380,7 +384,9 @@ still offers Reply, Keys, Image (MIDP 2.0), Refresh, Auto, Mail (MIDP
 2.0, see [messages](messages.md)), Pane, Later or Wake (writable panes,
 MIDP 2.0, see [later](later.md)), Commands (below), Back, Settings,
 Split on a screen wide enough or Unsplit and Arrange while two panes are
-open (MIDP 2.0, see [two tiles](tiles.md)), and
+open (MIDP 2.0, see [two tiles](tiles.md)), Shortcuts or Direct, Next
+pane and Other pane on a full keyboard (MIDP 2.0, see [direct
+typing](direct.md)), and
 on the 2.0 build Close (a writable pane on a host that closes, see [new
 panes](new-panes.md)).
 

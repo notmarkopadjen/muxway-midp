@@ -22,7 +22,8 @@ import javax.microedition.midlet.MIDlet;
 public final class Muxway extends MIDlet implements CommandListener, Runnable {
     private static final int LIST = 1, OPEN = 2, REFRESH = 3, POLL = 4, SEND = 5, TYPE = 6, KEY = 7, PROBE = 8, UPLOAD = 9,
         INBOX = 10, ANSWER = 11, LATER = 12, LISTQ = 13, SESSION = 14, TALK = 15, MAIL = 16, MAILTO = 17, SPLIT = 18,
-        CLOSE = 19, DESK = 20, WHERE = 21, WHAT = 22;
+        CLOSE = 19, DESK = 20, WHERE = 21, WHAT = 22, DIRECT = 23;
+
 
     // Labels on the phone, names in the protocol.
     private static final String[][] KEYS = {
@@ -179,6 +180,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             themeChoice = new ChoiceGroup("Theme", ChoiceGroup.EXCLUSIVE, Theme.NAMES, null);
             setup.append(themeChoice);
         }
+        if (Ui.DIRECT) {
+            directSetup();
+        }
         if (Ui.BRIEF) {
             briefChoice = new ChoiceGroup("Answers", ChoiceGroup.MULTIPLE, new String[] {"Brief answers"}, null);
             ais = new Vector();
@@ -286,6 +290,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         String version = getAppProperty("MIDlet-Version");
         api = new Api(prefs, "muxway-midp/" + (version == null ? "?" : version) + " " + Ui.PROFILE);
         prefs.load();
+        if (Ui.DIRECT) {
+            directWish();
+        }
         String s = getAppProperty("Muxway-Server");
         String t = getAppProperty("Muxway-Token");
         boolean badUrl = false;
@@ -332,6 +339,11 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     }
 
     public void commandAction(Command c, Displayable d) {
+        if (Ui.DIRECT) {
+            if (directCommand(c, d)) {
+                return;
+            }
+        }
         if (Ui.TILES && tiling && !(d == panes && (c == List.SELECT_COMMAND || c == refreshCmd))) {
             // Anything but the pick ends the picking: a pane opened later opens alone.
             tiling = false;
@@ -553,6 +565,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             // request of its own and goes to the view, which must still be the pane the text went to.
             int i = addresses.indexOf(view.address);
             int n = addresses.size();
+            if (Ui.DIRECT) {
+                if (pending()) {
+                    Trace.show("Step held");
+                    return;
+                }
+            }
             if (Ui.TILES) {
                 if (view.other != null && (!busy || job == POLL)) {
                     // The focused tile steps; the other stays, and its pane is stepped over.
@@ -811,6 +829,10 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             prefs.theme = themeChoice.getSelectedIndex();
             Trace.show("Theme " + prefs.theme);
         }
+        if (Ui.DIRECT) {
+            prefs.noDirect = keyboardChoice.getSelectedIndex() == 1;
+            Trace.show("Keyboard " + (prefs.noDirect ? "shortcuts" : "direct"));
+        }
         if (Ui.BRIEF && briefShown) {
             prefs.noBrief = !briefChoice.isSelected(0);
             Trace.show("Brief " + (prefs.noBrief ? "off" : "on"));
@@ -847,6 +869,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         textChoice.setSelectedIndex(prefs.text, true);
         if (Ui.THEME) {
             themeChoice.setSelectedIndex(prefs.theme, true);
+            if (Ui.DIRECT) {
+                keyboardChoice.setSelectedIndex(prefs.noDirect ? 1 : 0, true);
+            }
         }
         if (Ui.BRIEF) {
             // Offered only while a host of the last list takes the wish; before any list the default stands.
@@ -888,6 +913,10 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         view = new PaneView(frames, this);
         if (Ui.TILES) {
             join(address);
+        }
+        if (Ui.DIRECT) {
+            unqueue("another pane");
+            view.direct = !prefs.noDirect;
         }
         if (Ui.THEME) {
             view.theme = new Theme(prefs.theme);
@@ -949,6 +978,10 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             tiles(view);
             tiles(view.other);
         }
+        if (Ui.DIRECT) {
+            keys(view);
+            keys(view.other);
+        }
         auto = false;
         Trace.show("View " + address + (canWrite ? " writable" : " read-only") + (Ui.IDS && view.id.length() > 0 ? " " + view.id : ""));
         display.setCurrent(view);
@@ -972,7 +1005,7 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
      */
     synchronized boolean start(int what, String with) {
         if (busy) {
-            if (what != POLL && (!Ui.HOSTS || what != LISTQ)) {
+            if (what != POLL && (!Ui.HOSTS || what != LISTQ) && (!Ui.DIRECT || what != DIRECT)) {
                 alert("Still waiting for the last answer.", display.getCurrent());
             }
             return false;
@@ -1025,6 +1058,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     private synchronized void finish(int which) {
         if (serial == which) {
             busy = false;
+        }
+        if (Ui.DIRECT) {
+            pump();
         }
     }
 
@@ -1081,6 +1117,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
                     tiles(view);
                 }
                 read(null);
+                if (Ui.DIRECT) {
+                    keys(view);
+                }
                 break;
             case REFRESH:
                 read(null);
@@ -1132,6 +1171,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
                 }
                 break;
             default:
+                if (Ui.DIRECT) {
+                    if (job == DIRECT) {
+                        direct(mine);
+                        break;
+                    }
+                }
                 if (Ui.HOSTS || Ui.MAIL || Ui.DESK) {
                     more();
                 }
@@ -1470,6 +1515,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             tiles(view);
             side(v, ifNoneMatch != null);
         }
+        if (Ui.DIRECT) {
+            keys(view);
+            if (view != null) {
+                keys(view.other);
+            }
+        }
     }
 
     /**
@@ -1606,7 +1657,7 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         if (v == null || v.other == null) {
             return;
         }
-        if (!forced && busy && job != POLL) {
+        if (!forced && (busy && job != POLL || Ui.DIRECT && pending())) {
             Trace.show("Focus held");
             return;
         }
@@ -2189,5 +2240,188 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         Image[] out = new Image[found.size()];
         found.copyInto(out);
         return out;
+    }
+
+    /** True while something typed has not been sent. MIDP 2.0 build only. */
+    private boolean pending() {
+        return typed != null && !typed.isEmpty();
+    }
+
+    /** Sends the head of what was typed, when nothing else is on its way. MIDP 2.0 build only. */
+    private synchronized void pump() {
+        if (pending() && !busy) {
+            if (view == null) {
+                unqueue("the view is gone");
+            } else {
+                start(DIRECT, null);
+            }
+        }
+    }
+
+    /** Forgets what was typed and is not sent: never sent later, to whatever the pane shows by then. */
+    private synchronized void unqueue(String why) {
+        if (pending()) {
+            Trace.show("Typed: " + typed.size() + " dropped, " + why);
+            typed.removeAllElements();
+        }
+        dropped = false;
+    }
+
+    /**
+     * A key typed direct into the focused pane: "t" and a character, or "k" and a key's name. Text joins
+     * the text waiting; a key waits behind it. The queue is bounded: what does not fit is dropped and said
+     * once, since a key sent late lands in whatever the pane shows by then. MIDP 2.0 build only.
+     */
+    synchronized void typed(PaneView v, String item) {
+        if (v != view || !v.typing()) {
+            return;
+        }
+        if (typed == null) {
+            typed = new Vector();
+        }
+        if (pending() && !busy) {
+            // Every job's end sends the next key, so keys wait with nothing on its way only behind a request
+            // that was given up: they are not sent after it.
+            unqueue("no answer");
+        }
+        int n = typed.size();
+        String last = n > 0 ? (String) typed.elementAt(n - 1) : "";
+        boolean fits;
+        if (item.charAt(0) == 't' && last.startsWith("t")) {
+            fits = last.length() <= QUEUE_TEXT;
+            if (fits) {
+                typed.setElementAt(last + item.substring(1), n - 1);
+            }
+        } else {
+            fits = n < QUEUE_KEYS;
+            if (fits) {
+                typed.addElement(item);
+            }
+        }
+        if (!fits && !dropped) {
+            dropped = true;
+            Trace.show("Typed: full");
+            alert("Typing faster than the link: some keys were dropped.", v);
+        }
+        pump();
+    }
+
+    /**
+     * One request of direct typing: the head of the queue, to the pane that has the focus. The last of a
+     * burst asks for the screen with its answer. A refusal, a lost connection or a view that changed
+     * empties the queue. Counts and key names are traced, never the text: it may be a password.
+     */
+    private void direct(int mine) throws IOException, InterruptedException {
+        PaneView v = view;
+        String item;
+        boolean last;
+        synchronized (this) {
+            if (!pending()) {
+                return;
+            }
+            if (v == null || !v.typing() || !current(mine)) {
+                unqueue("the pane does not take keys");
+                return;
+            }
+            item = (String) typed.elementAt(0);
+            typed.removeElementAt(0);
+            last = typed.isEmpty();
+            if (last) {
+                dropped = false;
+            }
+        }
+        boolean key = item.charAt(0) == 'k';
+        String what = item.substring(1);
+        Trace.show("Typed: " + (key ? "key " + what : what.length() + " characters") + " to " + v.address + (last ? ", screen" : ""));
+        boolean sent = false;
+        try {
+            sent = input(key ? Api.key(what) : Api.json("text", Text.printable(what)), last);
+        } finally {
+            if (!sent) {
+                unqueue("refused");
+            }
+        }
+        if (sent && last && !echoed && view == v && !pending()) {
+            Thread.sleep(300);
+            read(null);
+        }
+    }
+
+    /**
+     * The menu's entries for direct typing, touched only when they change: Direct where the keyboard could
+     * type and does not, Shortcuts and what the digits did where it does. MIDP 2.0 build only.
+     */
+    private void keys(PaneView v) {
+        if (v == null) {
+            return;
+        }
+        int menu = !v.writable || !v.keyboard() ? 0 : !v.direct ? 1 : v.other != null ? 3 : 2;
+        if (menu == v.keysMenu) {
+            return;
+        }
+        v.keysMenu = menu;
+        if (v == view) {
+            Trace.show("Keys menu " + menu);
+        }
+        v.removeCommand(directCmd);
+        v.removeCommand(shortcutsCmd);
+        v.removeCommand(nextCmd);
+        v.removeCommand(otherCmd);
+        if (menu == 1) {
+            v.addCommand(directCmd);
+        } else if (menu >= 2) {
+            v.addCommand(shortcutsCmd);
+            v.addCommand(nextCmd);
+            if (menu == 3) {
+                v.addCommand(otherCmd);
+            }
+        }
+        v.repaint();
+    }
+
+    // Direct typing's queue holds this many characters in one run of text, and this many runs and keys.
+    private static final int QUEUE_TEXT = 256, QUEUE_KEYS = 32;
+    private ChoiceGroup keyboardChoice;
+    // Direct typing (MIDP 2.0 build only): what was typed and is not sent yet, in order: "t" and a run of
+    // text, or "k" and a key's name. One request at a time takes its head.
+    private Vector typed;
+    private boolean dropped;
+    private Command directCmd, shortcutsCmd, otherCmd, nextCmd;
+
+    /** The setting and the menu's entries of direct typing. MIDP 2.0 build only. */
+    private void directSetup() {
+        keyboardChoice = new ChoiceGroup("Keyboard", ChoiceGroup.EXCLUSIVE, new String[] {"Direct", "Shortcuts"}, null);
+        setup.append(keyboardChoice);
+        directCmd = new Command("Direct", Command.SCREEN, 8);
+        shortcutsCmd = new Command("Shortcuts", Command.SCREEN, 8);
+        nextCmd = new Command("Next pane", Command.SCREEN, 8);
+        otherCmd = new Command("Other pane", Command.SCREEN, 8);
+    }
+
+    /** An install file may ask for the shortcuts on a phone that has no settings yet. MIDP 2.0 build only. */
+    private void directWish() {
+        if (!prefs.stored && "shortcuts".equals(getAppProperty("Muxway-Keyboard"))) {
+            prefs.noDirect = true;
+        }
+    }
+
+    /** The menu's entries of direct typing; true when c was one of them. MIDP 2.0 build only. */
+    private boolean directCommand(Command c, Displayable d) {
+        if (d != view || view == null) {
+            return false;
+        }
+        if (c == directCmd || c == shortcutsCmd) {
+            // For this pane view; the setting is not touched.
+            view.direct = c == directCmd;
+            unqueue("shortcuts");
+            Trace.show("Keyboard " + (view.direct ? "direct" : "shortcuts") + " here");
+            keys(view);
+            return true;
+        }
+        if (c == nextCmd || c == otherCmd) {
+            shortcut(c == nextCmd ? PaneView.NEXT : PaneView.FOCUS);
+            return true;
+        }
+        return false;
     }
 }

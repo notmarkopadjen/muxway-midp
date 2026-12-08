@@ -69,6 +69,9 @@ final class Ui {
     // tiles; one has the focus and takes every key.
     static final boolean TILES = true;
 
+    // Direct typing: on a phone with a full keyboard every key goes to the focused pane as it is pressed.
+    static final boolean DIRECT = true;
+
     private Ui() {
     }
 }

@@ -2402,7 +2402,7 @@ def f54(run, name, profile):
     n = len(phone.trace())
     phone.pick("Settings")
     phone.expect(r"^Brief on$", "the setting, on", after=n)
-    phone.key(*(["Down"] * 11))  # server, token, width, refresh, three Text entries, four themes, then the box
+    phone.key(*(["Down"] * 13))  # server, token, width, refresh, three Text entries, four themes, two Keyboard entries, then the box
     phone.shot("settings")
     phone.click("select")
     phone.click("right")  # OK
@@ -3002,6 +3002,283 @@ def f60(run, name, profile):
     time.sleep(1.5)
     check(not any(l.startswith(("Side: ", "Split ")) for l in phone.trace()[n:]), "a pane from the list opened beside another")
     phone.shot("alone")
+
+# Direct typing: the keys of a full keyboard go to the focused pane as they are pressed.
+DIRECT = {"Muxway-Keyboard": "direct"}
+
+
+def typed(phone, after=0):
+    """What direct typing sent since the n-th trace line: its trace says counts and key names, never the text."""
+    return [l[7:] for l in phone.trace()[after:] if l.startswith("Typed: ")]
+
+
+def direct_open(run, name, profile, **kw):
+    core, relay, phone, tok = setup(run, name, profile, props=DIRECT, **kw)
+    phone.expect("^" + phone.lp, "the list")
+    phone.click("select")
+    phone.expect(r"^work/0\.0: ", "the pane")
+    phone.expect(r"^Keys menu 2$", "direct typing on a full keyboard")
+    time.sleep(1)
+    return core, relay, phone, tok
+
+
+def press(phone, text):
+    """Keys on the pane view itself, one by one; no doubled and no shifted characters (see ran)."""
+    phone.xdo("type", "--delay", "120", text)
+
+
+@test("F61", "Direct typing: a command typed on the keyboard runs in the pane, key by key, and the echo comes with the input's own answer",
+      "ui", profiles=WIDE)
+def f61(run, name, profile):
+    core, relay, phone, tok = direct_open(run, name, profile)
+    n, m = len(phone.trace()), len(relay.requests)
+    press(phone, "echo d-one")
+    phone.key("Return")
+    wait_for("the command run in the pane", lambda: ran(core.pane(), "d-one"), 20)
+    phone.expect(r"^Typed: key Enter to .*, screen$", "the Enter asked for the screen", after=n)
+    time.sleep(1.5)
+    phone.shot("direct")
+    sent = inputs(relay, m)
+    check(sent and all("/work/0.0/input" in p for p in sent), f"posted: {sent}")
+    gets = [r["path"] for r in relay.requests[m:] if r["method"] == "GET" and "/panes/" in r["path"]]
+    check(not gets, f"the echo needed reads of its own: {gets}")
+    check(any("d-one" in r for r in phone.rows()), f"the echo is not on the screen: {phone.rows()[-3:]}")
+    # The trace says how much and which keys, never the text: what is typed may be a password.
+    said = typed(phone, n)
+    check(all(re.match(r"(\d+ characters|key [A-Za-z-]+) to ", l) for l in said), f"the trace: {said}")
+    check(not any("d-one" in l for l in phone.trace() if not l.startswith(("Rows: ", "Side: ", "work/"))), "the text is in the trace")
+
+
+def menu_direct(phone, state, tiles=False):
+    """The writable pane's menu on a full keyboard: Split (or Unsplit and Arrange), then direct typing's entries."""
+    entries = {"direct": ["Shortcuts", "Next pane"] + (["Other pane"] if tiles else []), "shortcuts": ["Direct"]}[state]
+    return harness.tiled(harness.PANE_MENU[phone.profile], tiles)[:-1] + entries + ["Exit"]
+
+
+@test("F62", "Direct typing: Backspace edits what was typed, the joystick sends the arrows and its press Enter",
+      "ui", profiles=WIDE)
+def f62(run, name, profile):
+    core, relay, phone, tok = direct_open(run, name, profile)
+    n = len(phone.trace())
+    press(phone, "echo e-twoq")
+    phone.key("BackSpace", "Return")
+    wait_for("the edited command run", lambda: ran(core.pane(), "e-two"), 20)
+    time.sleep(1)
+    # Up brings the line back from the shell's history; the joystick's press runs it.
+    phone.click("dup")
+    time.sleep(0.5)
+    phone.click("select")
+    wait_for("the command run again", lambda: sum(1 for r in core.pane().split("\n") if r.strip() == "e-two") == 2, 20)
+    keys = [l.split(" to ")[0][4:] for l in typed(phone, n) if l.startswith("key ")]
+    check(keys == ["BSpace", "Enter", "Up", "Enter"], f"keys sent: {keys}")
+    phone.shot("history")
+
+
+@test("F63", "Direct typing: Shortcuts on the menu gives the keys back to the view and sends nothing, Direct takes them again; Next pane steps",
+      "ui", profiles=WIDE)
+def f63(run, name, profile):
+    core, relay, phone, tok = direct_open(run, name, profile, before=second_pane)
+    n, m = len(phone.trace()), len(relay.requests)
+    phone.pick("Shortcuts", menu_direct(phone, "direct"))
+    phone.expect(r"^Keyboard shortcuts here$", "the shortcuts for this view", after=n)
+    phone.expect(r"^Keys menu 1$", "Direct offered", after=n)
+    time.sleep(1)
+    press(phone, "#")
+    phone.expect(r"^Info on", "# is the overlay again", after=n)
+    phone.shot("shortcuts")
+    press(phone, "#")
+    time.sleep(1)
+    check(not inputs(relay, m) and not typed(phone, n), "a shortcut was typed into the pane")
+    n = len(phone.trace())
+    phone.pick("Direct", menu_direct(phone, "shortcuts"))
+    phone.expect(r"^Keys menu 2$", "the keys the pane's again", after=n)
+    time.sleep(1)
+    press(phone, "echo f-one")
+    phone.key("Return")
+    wait_for("the command run", lambda: ran(core.pane(), "f-one"), 20)
+    n = len(phone.trace())
+    phone.pick("Next pane", menu_direct(phone, "direct"))
+    phone.expect(r"^work/0\.1: ", "the next pane", after=n)
+    phone.expect(r"^Keys menu 2$", "typed into as well", after=n)
+
+
+@test("F64", "Keyboard in Settings: Shortcuts keeps the digits the view's, across a restart; a keypad phone is never typed into",
+      "ui", profiles=("midp2", ("midp2", "e90")))
+def f64(run, name, profile):
+    logs = run.logs(name)
+    core = Core(run, run.binary, logs).start()
+    run.cleanups.append(core.close)
+    tok = core.token()
+    relay = Relay(core.url, logs, "normal")
+    run.cleanups.append(relay.close)
+    home = Path(run.tmp) / f"home-{name}-{profile}-{run.device}"
+    home.mkdir()
+    props = {"Muxway-Server": relay.url, "Muxway-Token": tok, **DIRECT}
+    phone = Phone(run, name, profile, props, home=home)
+    run.cleanups.append(phone.close)
+    open_pane(phone)
+    if phone.device not in harness.WIDE_DEVICES:
+        # No full keyboard: the keypad's keys stay the view's whatever the setting says.
+        time.sleep(1)
+        m = len(relay.requests)
+        phone.click("pound")
+        phone.expect(r"^Info on", "# is the overlay on a keypad")
+        check(not any(l.startswith("Keys menu") for l in phone.trace()), "direct typing offered on a keypad")
+        check(not inputs(relay, m), "a keypad key was typed into the pane")
+        return
+    phone.expect(r"^Keys menu 2$", "direct by default")
+    n = len(phone.trace())
+    phone.pick("Settings", menu_direct(phone, "direct"))
+    phone.expect(r"^Settings: ", "settings", after=n)
+    phone.key(*(["Down"] * 12))  # server, token, width, refresh, three Text entries, four themes, Direct, then Shortcuts
+    phone.shot("settings")
+    phone.click("select")
+    phone.click("right")  # OK
+    phone.expect(r"^Keyboard shortcuts$", "the setting saved", after=n)
+    phone.expect(r"^Panes: ", "the list", after=n)
+    phone.click("select")
+    phone.expect(r"^Keys menu 1$", "Direct only offered", after=n)
+    phone.close()
+    phone = Phone(run, name, profile, props, home=home)
+    run.cleanups.append(phone.close)
+    open_pane(phone)
+    phone.expect(r"^Keys menu 1$", "the setting kept across a restart")
+    time.sleep(1)
+    m = len(relay.requests)
+    press(phone, "#")
+    phone.expect(r"^Info on", "# is the overlay")
+    time.sleep(1)
+    check(not inputs(relay, m), "a shortcut was typed into the pane")
+
+
+@test("S46", "Direct typing into a read-only pane: nothing is posted, no block in the corner, the keys stay shortcuts",
+      "e2e-security", profiles=WIDE)
+def s46(run, name, profile):
+    core, relay, phone, tok = setup(run, name, profile, props=DIRECT, write=None)
+    phone.expect("^" + phone.lp, "the list")
+    phone.click("select")
+    phone.expect(r"^View .* read-only", "a read-only view")
+    phone.expect(r"^Tiles 1$", "the screen measured")
+    time.sleep(1)
+    before = core.pane()
+    n, m = len(phone.trace()), len(relay.requests)
+    press(phone, "echo nope")
+    phone.key("Return")
+    press(phone, "#")
+    phone.expect(r"^Info on", "# is the overlay", after=n)
+    time.sleep(1.5)
+    phone.shot("read-only")
+    check(not [r for r in relay.requests[m:] if r["method"] != "GET"], "something was posted")
+    check(not typed(phone, n) and not any(l.startswith("Keys menu") for l in phone.trace()), "direct typing on a read-only pane")
+    check(core.pane() == before, "the pane changed")
+
+
+@test("S47", "Direct typing with two tiles: each run of keys reaches the pane that had the focus, the focus waits for the queue",
+      "e2e-security", profiles=WIDE)
+def s47(run, name, profile):
+    core, relay, phone, tok = two_open(run, name, profile, props=DIRECT)
+    split(phone)
+    phone.expect(r"^Keys menu 3$", "Other pane on the menu")
+    time.sleep(1)
+    m = len(relay.requests)
+    press(phone, "echo b-one")
+    phone.key("Return")
+    wait_for("the output in the second pane", lambda: ran(pane_text(core, "work:0.1"), "b-one"), 20)
+    check("echo b" not in core.pane(), "the keys reached the tile without the focus")
+    sent = inputs(relay, m)
+    check(sent and all("/work/0.1/input" in p for p in sent), f"posted: {sent}")
+    n = len(phone.trace())
+    phone.pick("Other pane", menu_direct(phone, "direct", tiles=True))
+    phone.expect(r"^Focus " + addr("0.0") + " writable$", "the focus on the first tile", after=n)
+    time.sleep(1.5)
+    m = len(relay.requests)
+    press(phone, "echo a-two")
+    phone.key("Return")
+    wait_for("the output in the first pane", lambda: ran(core.pane(), "a-two"), 20)
+    check("echo a" not in pane_text(core, "work:0.1"), "the keys reached the tile without the focus")
+    sent = inputs(relay, m)
+    check(sent and all("/work/0.0/input" in p for p in sent), f"posted: {sent}")
+    # Keys still waiting to go hold the focus where they were typed.
+    relay.mode = "slow-input"
+    n, m = len(phone.trace()), len(relay.requests)
+    press(phone, "echo c-six")
+    phone.key("Return")
+    phone.pick("Other pane", menu_direct(phone, "direct", tiles=True))
+    phone.expect(r"^Focus held$", "the focus kept while keys wait", after=n)
+    relay.mode = "normal"
+    wait_for("the output in the first pane", lambda: ran(core.pane(), "c-six"), 60)
+    time.sleep(1)
+    sent = inputs(relay, m)
+    check(sent and all("/work/0.0/input" in p for p in sent), f"posted: {sent}")
+    check("echo c" not in pane_text(core, "work:0.1"), "keys reached the other pane")
+    check(not any(l.startswith("Focus " + HOST) for l in phone.trace()[n:]), "the focus moved under the queue")
+
+
+@test("S48", "Direct typing: keys the table has no name for send nothing; their code is shown, never composed into a sequence",
+      "e2e-security", profiles=WIDE)
+def s48(run, name, profile):
+    core, relay, phone, tok = direct_open(run, name, profile)
+    before = core.pane()
+    n, m = len(phone.trace()), len(relay.requests)
+    for k in ("ctrl+a", "ctrl+c", "Delete", "Insert", "Prior", "Home"):  # F1 and F2 are the emulator's soft keys
+        phone.key(k)
+    time.sleep(1.5)
+    phone.shot("unknown-key")
+    check(not inputs(relay, m), f"posted: {inputs(relay, m)}")
+    check(not typed(phone, n), f"typed: {typed(phone, n)}")
+    check(any(l.startswith("Key ") for l in phone.trace()[n:]), "an unknown key was not shown")
+    check(core.pane() == before, "the pane changed")
+
+
+@test("S49", "Direct typing faster than the link: the queue is bounded, the dropped keys are said once and never sent later",
+      "e2e-security", profiles=WIDE)
+def s49(run, name, profile):
+    core, relay, phone, tok = direct_open(run, name, profile)
+    relay.mode = "slow-input"
+    n, m = len(phone.trace()), len(relay.requests)
+    phone.xdo("key", "--delay", "60", *(["Left"] * 45))
+    phone.expect(r"^Typed: full$", "the queue full", after=n)
+    phone.expect(r"^Alert: Typing faster than the link", "said", after=n)
+    phone.shot("full")
+    relay.mode = "normal"
+    settled = 0
+    def quiet():
+        nonlocal settled
+        count = len(inputs(relay, m))
+        same = count == settled
+        settled = count
+        return same and count > 0
+    wait_for("no more inputs", lambda: time.sleep(4) is None and quiet(), 120)
+    sent = inputs(relay, m)
+    check(len(sent) <= 34, f"{len(sent)} keys sent, more than the queue holds and the one on its way")
+    check(sum(1 for l in phone.trace()[n:] if l == "Typed: full") == 1, "the drop said more than once")
+    check(sum(1 for l in phone.trace()[n:] if l.startswith("Alert: Typing faster")) == 1, "the alert came more than once")
+    time.sleep(6)
+    check(len(inputs(relay, m)) == len(sent), "dropped keys were sent later")
+
+
+@test("S50", "Direct typing refused in the middle of a burst (403, 429): the queue is emptied, said once, nothing more is posted",
+      "e2e-security", profiles=WIDE)
+def s50(run, name, profile):
+    for status in ("403", "429"):
+        core, relay, phone, tok = direct_open(run, name, profile)
+        relay.mode = "refuse-input-" + status
+        n, m = len(phone.trace()), len(relay.requests)
+        phone.xdo("type", "--delay", "40", "echo r-one")
+        phone.xdo("key", "--delay", "100", "Return", "Left", "Left", "Return")
+        phone.expect(r"^Typed: \d+ dropped, refused$", f"the queue emptied on {status}", after=n, timeout=30)
+        time.sleep(5)
+        sent = inputs(relay, m)
+        check(len(sent) == 2, f"{status}: {len(sent)} inputs posted, the first and the refused one expected")
+        alerts = [l for l in phone.trace()[n:] if l.startswith("Alert: ")]
+        check(len(alerts) == 1, f"{status}: said {len(alerts)} times: {alerts}")
+        check(not ran(core.pane(), "r-one"), f"{status}: the command ran")
+        phone.shot("refused-" + status)
+        for fn in reversed(run.cleanups):
+            fn()
+        run.cleanups.clear()
+
+
 
 
 def unit_tests(run, results):
