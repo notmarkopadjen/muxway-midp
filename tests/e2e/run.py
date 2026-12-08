@@ -2234,16 +2234,11 @@ def s36(run, name, profile):
     m = len(relay.requests)
     n = len(phone.trace())
     reply(phone, "echo c3", after=n)
-    if wide:
-        phone.expect(r"^Alert: The hub refused the request", "the refusal said", after=n)
-        phone.shot("refused")
-        dismiss(phone)
-        check(input_bodies(relay, m) == [b'{"text":"echo c3","brief":true}'], f"after the refusal: {input_bodies(relay, m)}")
-        check("c3" not in core.pane(), "a refused text was typed")
-    else:
-        wait_for("the third text", lambda: "c3" in core.pane())
-        time.sleep(1.5)
-        check(input_bodies(relay, m) == [b'{"text":"echo c3"}', b'{"key":"Enter"}'], f"the small build sent: {input_bodies(relay, m)}")
+    phone.expect(r"^Alert: The hub refused the request", "the refusal said", after=n)
+    phone.shot("refused")
+    dismiss(phone)
+    check(input_bodies(relay, m) == [b'{"text":"echo c3","brief":true}'], f"after the refusal: {input_bodies(relay, m)}")
+    check("c3" not in core.pane(), "a refused text was typed")
     # A key never carries it, Claude pane and flag and all.
     m = len(relay.requests)
     n = len(phone.trace())
@@ -2254,16 +2249,13 @@ def s36(run, name, profile):
     time.sleep(1)
     check(input_bodies(relay, m) == [b'{"key":"Enter"}'], f"a key: {input_bodies(relay, m)}")
     check(not any(b"brief" in b for b in input_bodies(relay) if b'"key"' in b), "a key carried brief")
-    if wide:
-        # Where no host lists the flag the setting is not there to be set.
-        relay.hosts_flags = {HOST: "mail|later"}
-        back_and_open(phone, claude)
-        n = len(phone.trace())
-        phone.pick("Settings")
-        phone.expect(r"^Brief not offered$", "no setting without the flag", after=n)
-        phone.shot("settings")
-    else:
-        check(not any(b"brief" in b for b in input_bodies(relay)), "the small build sent brief")
+    # Where no host lists the flag the setting is not there to be set.
+    relay.hosts_flags = {HOST: "mail|later"}
+    back_and_open(phone, claude)
+    n = len(phone.trace())
+    phone.pick("Settings")
+    phone.expect(r"^Brief not offered$", "no setting without the flag", after=n)
+    phone.shot("settings")
 
 
 def colour_cells(relay, cells):
@@ -2412,16 +2404,14 @@ def f54(run, name, profile):
     wait_for("the output", lambda: "hi-42" in core.pane())
     time.sleep(1.5)
     phone.shot("sent")
-    want = b'{"text":"echo hi-$(expr 40 + 2)","brief":true}' if wide else b'{"text":"echo hi-$(expr 40 + 2)"}'
+    want = b'{"text":"echo hi-$(expr 40 + 2)","brief":true}'
     check(input_bodies(relay, m) == [want, b'{"key":"Enter"}'], f"posted: {input_bodies(relay, m)}")
-    if not wide:
-        check(not any(l.startswith("Brief") for l in phone.trace()), "the small build has the setting")
-        return
-    # Off in Settings: the box after the three themes.
+    # Off in Settings: the box after the themes and the keyboard on the 2.0 build, after the Text entries on the 1.0.
     n = len(phone.trace())
     phone.pick("Settings")
     phone.expect(r"^Brief on$", "the setting, on", after=n)
-    phone.key(*(["Down"] * 13), confirm=False)  # server, token, width, refresh, three Text entries, four themes, two Keyboard entries, then the box
+    # server, token, width, refresh, three Text entries, (four themes, two Keyboard entries,) then the box
+    phone.key(*(["Down"] * (13 if wide else 7)), confirm=False)
     phone.shot("settings")
     phone.click("select")
     phone.click("right")  # OK

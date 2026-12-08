@@ -220,6 +220,9 @@ public final class UnitTest {
         eq("prefs_keyboard_junk_is_direct", e.noDirect + "" + e.view("h/work/0.0"), "false1");
         b.read("5\nhttp://relay.example.com\nabc\n0\n5\n1\n\n0\nx\nh/work/0.0\t1");
         eq("prefs_brief_junk_is_on", b.noBrief + "" + b.view("h/work/0.0"), "false1");
+        // The 1.0 build's record: version 5, the theme it does not have as 0, then brief answers.
+        b.read("5\nhttp://relay.example.com\nabc\n0\n5\n1\n\n0\n0\nh/work/0.0\t2");
+        eq("prefs_small_build_record_brief_off", b.noBrief + "" + b.theme + b.view("h/work/0.0"), "true02");
     }
 
     private static String order(String[] dir) {
@@ -232,6 +235,8 @@ public final class UnitTest {
             "{\"text\":\"why did the build fail\",\"brief\":true}{\"text\":\"ls\"}");
         eq("brief_text_escaped_and_never_the_flag", Api.text("say \"x\",\"brief\":true \\", false), "{\"text\":\"say \\\"x\\\",\\\"brief\\\":true \\\\\"}");
         eq("a_key_has_no_brief", Api.key("Enter"), "{\"key\":\"Enter\"}");
+        eq("hosts_flag_words", Text.word("rename|brief", "brief") + "" + Text.word(" brief ", "brief") + Text.word("briefly|rename", "brief")
+            + Text.word("", "brief") + Text.word("mail|later", "brief"), "truetruefalsefalsefalse");
         StringBuffer all = new StringBuffer();
         for (int i = 0; i < Theme.HUES.length; i++) {
             all.append(Theme.index(Theme.HUES[i])).append(' ');

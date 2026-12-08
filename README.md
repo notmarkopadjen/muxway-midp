@@ -85,7 +85,7 @@ little, and does it on purpose:
   the owner's pin included, as a bar on its row and in the overlay; an
   AI CLI whose turn ended keeps a quiet `.` on its row. See
   [the pane view](docs/features/pane-view.md#by-project-and-the-directorys-colour).
-- **Brief answers** (MIDP 2.0 build): a text sent to a pane that runs
+- **Brief answers** (both builds): a text sent to a pane that runs
   an AI CLI asks for a short answer, by a setting that is on by
   default. See [brief answers](docs/features/brief-answers.md).
 - **The pane view** (MIDP 2.0 build): left and right open the previous

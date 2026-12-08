@@ -53,13 +53,7 @@ final class Hosts {
 
     /** True when the host's flags column carries the word. */
     boolean flag(int h, String word) {
-        String[] words = Text.split((String) flags.elementAt(h), '|');
-        for (int i = 0; i < words.length; i++) {
-            if (words[i].trim().equals(word)) {
-                return true;
-            }
-        }
-        return false;
+        return Text.word((String) flags.elementAt(h), word);
     }
 
     /** What list row r is: a pane's index, -1 minus a host's index, or Integer.MIN_VALUE for no row. */

@@ -103,13 +103,13 @@ final class Prefs {
 
     String record() {
         // The 2.0 build writes version 7 with the theme, brief answers, the tiles' arrangement and direct typing;
-        // the 1.0 build has none of them and keeps writing 3.
-        StringBuffer s = new StringBuffer(Ui.THEME ? "7\n" : "3\n");
+        // the 1.0 build writes 5, brief answers after a theme it does not have (black on white, 0).
+        StringBuffer s = new StringBuffer(Ui.THEME ? "7\n" : "5\n");
         s.append(server).append('\n').append(token).append('\n').append(width).append('\n');
         s.append(refresh).append('\n').append(text).append('\n').append(installed);
+        s.append('\n').append(theme).append('\n').append(noBrief ? 0 : 1);
         if (Ui.THEME) {
-            s.append('\n').append(theme).append('\n').append(noBrief ? 0 : 1).append('\n').append(column ? 1 : 0)
-                .append('\n').append(noDirect ? 0 : 1);
+            s.append('\n').append(column ? 1 : 0).append('\n').append(noDirect ? 0 : 1);
         }
         for (int i = 0; i < paneAddress.length; i++) {
             s.append('\n').append(paneAddress[i]).append('\t').append(paneView[i]);

@@ -205,10 +205,10 @@ What a relay has to pass, and all the app ever asks for:
   ninth, tenth, eleventh, twelfth and thirteenth, where the hub writes
   them; rows without them list as before. The hosts listing's third
   column, the host's flags as words joined by `|`, says where `+
-  session`, Close and Mail are offered, where a text may carry
-  `"brief": true` ([brief answers](features/brief-answers.md)), and
-  what a split may say (`cwd`, `home`, `start=`: `dir`, `home` and
-  `start` in its body) (2.0 build); the inbox's sixth
+  session`, Close and Mail are offered and what a split may say (`cwd`,
+  `home`, `start=`: `dir`, `home` and `start` in its body) (2.0 build),
+  and on both builds where a text may carry `"brief": true`
+  ([brief answers](features/brief-answers.md)); the inbox's sixth
   column is `pending` and its seventh `pane_id`; the mail row's seventh
   is `replied`. A pane read's `Muxway-Pane` header, the id of the pane
   that answered, is checked against the view's (2.0 build). Every reader
@@ -243,7 +243,9 @@ Both builds come from the same source. Class files target Java 1.1, ProGuard
 preverifies them for CLDC, and `check-midp1.sh` lists every Java ME member
 the MIDP 1.0 JAR references and fails on any MIDP 1.0 lacks, including
 members that only moved to a superclass in MIDP 2.0, the media API and
-the file API. The MIDP 1.0 JAR must stay under 30 KiB. The 2.0 build is
+the file API. The MIDP 1.0 JAR must stay under 30 KiB, and its classes are
+compiled without debugging information (`javac -g:none`) to that end: a
+stack trace from it names no lines. The 2.0 build is
 compiled against the media and file API stubs as well (two pinned jars
 from the emulator's project); code the 1.0 build must not carry sits
 behind the constant `Files.ANY`, false there, so that javac and ProGuard
