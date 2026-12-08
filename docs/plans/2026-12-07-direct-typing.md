@@ -254,4 +254,16 @@ Deviations:
 
 ## Test run
 
-Link to the recorded run: result, commit, logs, screenshots.
+[Run 20261208-095100-95d264d](https://github.com/notmarkopadjen/muxway-midp/issues/86): **passed**, 366 tests, 0 failed,
+15 of them **on retry**, at `95d264d`, with the parallel suite of #85 (three
+workers, 25 min). Local run; the logs and the screenshots are in its run
+directory on the machine that ran it.
+
+The 15 retried were menu picks that landed on the first entry while other
+projects loaded the machine; none is a test of direct typing, and each
+passed alone. Earlier, one process at a time, two full runs at `1a6958f`
+failed F42 and then F64 by the same slip, each passing alone.
+
+S47 was changed for the new harness: its menu pick now takes about ten
+seconds, so it queues six Lefts after the Enter to keep keys waiting
+while the focus is asked to move.
