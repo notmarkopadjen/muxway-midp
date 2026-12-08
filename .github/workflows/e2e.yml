@@ -35,14 +35,23 @@ jobs:
           go-version-file: muxway-core/go.mod
           cache: false
 
-      # The runner's default JDK is newer; the build needs JDK 8 for Java 1.1 class files.
+      # The runner's default JDK is newer; the build needs JDK 8 for Java 1.1
+      # class files, and the runner image already carries one (Temurin 8), so
+      # apt installs only what the image lacks. A mirror that hangs costs 30 s
+      # a package by default (one run spent 29 minutes in apt): a short timeout
+      # and retries move to the next mirror quickly. ImageMagick is used only
+      # for `import`, so none of its recommends (ghostscript, fonts) are needed.
+      - name: Install the emulator's tools
+        run: |
+          test -x "$JAVA_HOME_8_X64/bin/javac" || { echo "no JDK 8 on this runner image" >&2; exit 1; }
+          apt="-q -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 -o Acquire::Retries=3"
+          sudo apt-get $apt update
+          sudo apt-get $apt install -y --no-install-recommends tmux xvfb xdotool imagemagick
+
       - name: Run end-to-end tests
+        run: JAVA_HOME="$JAVA_HOME_8_X64" scripts/e2e.sh
         env:
           MUXWAY_CORE: ${{ github.workspace }}/muxway-core
-          JAVA_HOME: /usr/lib/jvm/java-8-openjdk-amd64
-        run: |
-          sudo apt-get update -q && sudo apt-get install -y -q tmux xvfb xdotool imagemagick openjdk-8-jdk-headless
-          scripts/e2e.sh
 
       - name: Keep logs, screenshots and traces
         if: always()
