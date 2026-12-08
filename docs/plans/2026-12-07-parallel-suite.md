@@ -118,4 +118,7 @@ against 45 in one process; 7, 10, 3 and 2 failures of 353):
 
 ## Test run
 
-Link to the recorded run: result, commit, logs, screenshots.
+[Run 20261208-092918-26cf5ba](https://github.com/notmarkopadjen/muxway-midp/issues/84): **passed**, 353 tests, 0 failed,
+none on retry, at `26cf5ba`, in three workers: 15 min 34 s. Local run; the
+logs and the screenshots are in its run directory on the machine that ran
+it.
