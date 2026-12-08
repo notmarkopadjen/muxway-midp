@@ -3,7 +3,9 @@
 # suite into test-runs/<id>/: summary.md, results.xml, report/index.html,
 # logs/<test>/, screens/<test>/<build>/.
 #   MUXWAY_CORE  checkout of the core repository (default: ../muxway)
-#   scripts/e2e.sh [test id ...]
+#   scripts/e2e.sh [-j N] [test id ...]
+#   -j N  workers sharing the emulator tests out, each with its own X display
+#         (default: 3, or one fewer than the cores where there are fewer)
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 for tool in tmux Xvfb xdotool import go python3; do
@@ -28,8 +30,13 @@ mkdir -p "$run"
 scripts/check-midp1.sh out/muxway1.jar > "$run/build-check.txt"
 echo "muxway1.jar $(stat -c %s out/muxway1.jar) bytes, muxway.jar $(stat -c %s out/muxway.jar) bytes" >> "$run/build-check.txt"
 
+jobs=()
+if [ "${1:-}" = -j ]; then
+    jobs=(-j "${2:?-j needs a number}")
+    shift 2
+fi
 status=0
-python3 -I tests/e2e/run.py "$run" "$run/muxway" "$@" || status=$?
+python3 -I tests/e2e/run.py "${jobs[@]}" "$run" "$run/muxway" "$@" || status=$?
 rm -f "$run/muxway"
 sed -n 3p "$run/summary.md"
 echo "run directory: test-runs/$id (report: report/index.html)"
