@@ -152,13 +152,13 @@ public final class UnitTest {
     private static void prefsTests() {
         Prefs p = new Prefs();
         p.read("1\nhttp://relay.example.com\nabc\n0\n5\n1");
-        eq("prefs_old_record_reads_with_defaults", p.record(), "6\nhttp://relay.example.com\nabc\n0\n5\n" + Ui.TEXT + "\n\n0\n1\n0");
+        eq("prefs_old_record_reads_with_defaults", p.record(), "7\nhttp://relay.example.com\nabc\n0\n5\n" + Ui.TEXT + "\n\n0\n1\n0\n1");
         eq("prefs_unknown_pane_is_auto", String.valueOf(p.view("h/work/0.0")), "0");
         p.setView("h/work/0.0", 1);
         p.setView("h/work/1.0", 2);
         p.setView("h/work/0.0", 2);
         p.text = 2;
-        eq("prefs_panes_in_record", p.record(), "6\nhttp://relay.example.com\nabc\n0\n5\n2\n\n0\n1\n0\nh/work/0.0\t2\nh/work/1.0\t2");
+        eq("prefs_panes_in_record", p.record(), "7\nhttp://relay.example.com\nabc\n0\n5\n2\n\n0\n1\n0\n1\nh/work/0.0\t2\nh/work/1.0\t2");
         Prefs q = new Prefs();
         q.read(p.record() + "\nbroken line\n\tno address\nh/work/2.0\tx");
         eq("prefs_record_round_trip", String.valueOf(q.view("h/work/1.0")) + q.view("h/work/0.0") + q.text, "222");
@@ -167,8 +167,8 @@ public final class UnitTest {
             q.setView("h/s/" + i + ".0", 1);
         }
         eq("prefs_cap_drops_oldest", String.valueOf(q.view("h/work/0.0")) + q.view("h/s/7.0") + q.view("h/s/8.0") + q.view("h/s/39.0"), "0011");
-        eq("prefs_cap_size", String.valueOf(Text.split(q.record(), '\n').length), String.valueOf(10 + Prefs.PANES));
-        q.read("7\nx\ny\n0\n0");
+        eq("prefs_cap_size", String.valueOf(Text.split(q.record(), '\n').length), String.valueOf(11 + Prefs.PANES));
+        q.read("8\nx\ny\n0\n0");
         eq("prefs_unknown_version_ignored", q.server, "http://relay.example.com");
         q.read("2\nhttp://relay.example.com\nabc\n0\n5\n1\nh/work/0.0\t1");
         eq("prefs_v2_record_has_no_stamp", q.installed + q.view("h/work/0.0"), "1");
@@ -206,8 +206,18 @@ public final class UnitTest {
         c.read("6\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\n../x\nh/work/0.0\t1");
         eq("prefs_arrangement_junk_is_a_row", c.column + "" + c.view("h/work/0.0"), "false1");
         c.server = "kept";
-        c.read("7\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\n1");
+        c.read("8\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\n1\n0");
         eq("prefs_newer_record_is_left_alone", c.server, "kept");
+        // Direct typing: on for every record from before the setting, off only where a version 7 record says so.
+        Prefs d = new Prefs();
+        d.read("6\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\n1\nh/work/0.0\t1");
+        eq("prefs_v6_record_types_direct", d.noDirect + "" + d.column + d.view("h/work/0.0"), "falsetrue1");
+        d.noDirect = true;
+        Prefs e = new Prefs();
+        e.read(d.record());
+        eq("prefs_v7_record_round_trip", e.noDirect + "" + e.column + e.theme + e.view("h/work/0.0"), "truetrue11");
+        e.read("7\nhttp://relay.example.com\nabc\n0\n5\n1\n\n1\n1\n1\n../x\nh/work/0.0\t1");
+        eq("prefs_keyboard_junk_is_direct", e.noDirect + "" + e.view("h/work/0.0"), "false1");
         b.read("5\nhttp://relay.example.com\nabc\n0\n5\n1\n\n0\nx\nh/work/0.0\t1");
         eq("prefs_brief_junk_is_on", b.noBrief + "" + b.view("h/work/0.0"), "false1");
     }

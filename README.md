@@ -95,6 +95,10 @@ little, and does it on purpose:
 - **Two tiles** (MIDP 2.0 build, a wide screen): a second pane beside
   the first or under it; one has the focus and takes every key. See
   [two tiles](docs/features/tiles.md).
+- **Direct typing** (MIDP 2.0 build, a full keyboard): every key goes to
+  the focused pane as it is pressed, on by default, Shortcuts on the
+  menu and Keyboard in Settings give the keys back. See
+  [direct typing](docs/features/direct.md).
 - **Its own pane or nothing**: the pane view draws the rows of the pane
   it was opened for, or nothing; a late answer for another pane is
   dropped, a pane that is gone closes with a word and the list comes

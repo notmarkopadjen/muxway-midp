@@ -63,7 +63,7 @@ final class Prefs {
     void read(String record) {
         String[] f = Text.split(record, '\n');
         int version = Text.toInt(f[0], 0);
-        if (f.length < 5 || version < 1 || version > (Ui.TILES ? 6 : 5)) {
+        if (f.length < 5 || version < 1 || version > (Ui.TILES ? 7 : 5)) {
             return;
         }
         server = f[1];
@@ -82,13 +82,18 @@ final class Prefs {
             // Two tiles one above the other; side by side unless a record of this version says so.
             column = version >= 6 && f.length > 9 && f[9].equals("1");
         }
+        if (Ui.DIRECT) {
+            stored = true;
+            // Direct typing is on unless a record of this version says off: a record from before the setting has none.
+            noDirect = version >= 7 && f.length > 10 && f[10].equals("0");
+        }
         if (Ui.BRIEF) {
             // On unless a record of this version says off: a record from before the setting has none.
             noBrief = version >= 5 && f.length > 8 && f[8].equals("0");
         }
         paneAddress = new String[0];
         paneView = new int[0];
-        for (int i = Ui.TILES && version >= 6 ? 10 : Ui.BRIEF && version >= 5 ? 9 : version >= 4 ? 8 : version >= 3 ? 7 : 6; i < f.length; i++) {
+        for (int i = Ui.DIRECT && version >= 7 ? 11 : Ui.TILES && version >= 6 ? 10 : Ui.BRIEF && version >= 5 ? 9 : version >= 4 ? 8 : version >= 3 ? 7 : 6; i < f.length; i++) {
             String[] p = Text.split(f[i], '\t');
             if (p.length == 2 && p[0].length() > 0) {
                 setView(p[0], Math.max(0, Text.toInt(p[1], 0)));
@@ -97,13 +102,14 @@ final class Prefs {
     }
 
     String record() {
-        // The 2.0 build writes version 6 with the theme, brief answers and the tiles' arrangement; the 1.0 build
-        // has none of them and keeps writing 3.
-        StringBuffer s = new StringBuffer(Ui.THEME ? "6\n" : "3\n");
+        // The 2.0 build writes version 7 with the theme, brief answers, the tiles' arrangement and direct typing;
+        // the 1.0 build has none of them and keeps writing 3.
+        StringBuffer s = new StringBuffer(Ui.THEME ? "7\n" : "3\n");
         s.append(server).append('\n').append(token).append('\n').append(width).append('\n');
         s.append(refresh).append('\n').append(text).append('\n').append(installed);
         if (Ui.THEME) {
-            s.append('\n').append(theme).append('\n').append(noBrief ? 0 : 1).append('\n').append(column ? 1 : 0);
+            s.append('\n').append(theme).append('\n').append(noBrief ? 0 : 1).append('\n').append(column ? 1 : 0)
+                .append('\n').append(noDirect ? 0 : 1);
         }
         for (int i = 0; i < paneAddress.length; i++) {
             s.append('\n').append(paneAddress[i]).append('\t').append(paneView[i]);
@@ -141,4 +147,9 @@ final class Prefs {
         } catch (Exception e) {
         }
     }
+
+    // Keys of a full keyboard are shortcuts, not typed into the pane; MIDP 2.0 build only.
+    boolean noDirect;
+    // True once a record was read: an install file's keyboard wish is for a phone without one.
+    boolean stored;
 }

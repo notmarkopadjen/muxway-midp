@@ -14,7 +14,7 @@ empty whenever a pane's rows are short.
 | Do | With |
 |---|---|
 | open a second pane beside the one in view | **Split** on the menu, then pick the pane from the list; it opens in the second place and takes the focus |
-| move the focus to the other tile | `4` or `6` |
+| move the focus to the other tile | `4` or `6`; **Other pane** on the menu while a full keyboard [types direct](direct.md), and only once the keys typed have gone |
 | side by side, or one above the other | **Arrange** on the menu; the phone keeps the choice |
 | close the tile that has not got the focus | **Unsplit** on the menu |
 

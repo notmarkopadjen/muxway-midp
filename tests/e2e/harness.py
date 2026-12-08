@@ -384,6 +384,13 @@ class Relay:
                     time.sleep(relay.late)
                     relay.answered_late = True
                     return self.reply(200, b"LATE ANSWER\n", {"Content-Type": "text/plain; charset=utf-8"})
+                if relay.mode in ("refuse-input-403", "refuse-input-429") and self.command == "POST" and "/input" in self.path:
+                    # The first input passes; every later one waits a moment, so that keys queue behind it, and is refused.
+                    relay.inputs_seen = getattr(relay, "inputs_seen", 0) + 1
+                    if relay.inputs_seen > 1:
+                        time.sleep(1.5)
+                        status = int(relay.mode[-3:])
+                        return self.reply(status, b'{"error":"refused"}', {"Content-Type": "application/json"})
                 if relay.mode == "slow-input" and self.command == "POST" and "/input" in self.path:
                     time.sleep(4)  # an input on its way for long enough to press a key meanwhile
                 if relay.mode == "slow" and self.command == "GET" and self.path.startswith("/v1/panes/"):
@@ -623,7 +630,7 @@ SKINS = {
     "n96x65": {"left": (43, 320), "right": (183, 320), "select": (113, 320), "text": (88, 95),
                "dup": (115, 302), "ddown": (115, 339), **KEYPAD},
     "e90": {"left": (100, 453), "right": (720, 453), "select": (410, 473), "text": (200, 78),
-            "dup": (410, 445), "ddown": (410, 501), **WIDE_KEYPAD},
+            "dup": (410, 445), "ddown": (410, 501), "dleft": (328, 473), "dright": (492, 473), **WIDE_KEYPAD},
 }
 # How much of the root window a screenshot keeps, per device: the whole phone and no more.
 CROPS = {"default": "226x300+0+0", "n96x65": "226x300+0+0", "e90": "820x696+0+0"}
@@ -680,6 +687,10 @@ class Phone:
         shutil.copy(ROOT / "out" / f"{name}.jar", self.dir / f"{name}.jar")
         jad = (ROOT / "out" / f"{name}.jad").read_text().replace(
             f"MIDlet-Jar-URL: {name}.jar", f"MIDlet-Jar-URL: file://{self.dir}/{name}.jar")
+        if self.device in WIDE_DEVICES and "Muxway-Keyboard" not in props:
+            # A wide screen is taken for a full keyboard, whose keys go to the pane. The tests that were written
+            # for the shortcuts ask for them, as an install file may; the tests of direct typing ask for it.
+            props = {**props, "Muxway-Keyboard": "shortcuts"}
         jad += "Muxway-Trace: 1\n" + "".join(f"{k}: {v}\n" for k, v in props.items())
         (self.dir / f"{name}.jad").write_text(jad)
         self.out = run.logs(test) / f"emulator-{self.label}.log"
