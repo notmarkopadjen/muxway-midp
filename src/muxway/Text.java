@@ -213,6 +213,17 @@ final class Text {
         return true;
     }
 
+    /** True when a flags column of the hosts call (words joined by |) carries the word. */
+    static boolean word(String flags, String word) {
+        String[] words = split(flags, '|');
+        for (int i = 0; i < words.length; i++) {
+            if (words[i].trim().equals(word)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** True when the row's program is an AI CLI as the list names one: by its command, or Claude's spark on its title. */
     static boolean ai(String[] f) {
         return f.length > 2 && harness(f[2].trim(), f.length > 3 && f[3].trim().startsWith("\u2733")).length() > 0;

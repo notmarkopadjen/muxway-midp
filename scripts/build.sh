@@ -39,8 +39,10 @@ build() {
     local name=$1 profile=$2 manifest=$3 api=$4 work=build/$1
     rm -rf "$work"
     mkdir -p "$work/classes" "$work/jar"
-    # Java 1.1 class files: what the phones' KVM loads.
-    "$JAVA_HOME/bin/javac" -nowarn -source 1.3 -target 1.1 -bootclasspath "$api" \
+    # Java 1.1 class files: what the phones' KVM loads. The 1.0 classes carry no debugging information
+    # (no line numbers, no source file): 4 KiB of the 30 KiB cap (docs/plans/2026-12-08-brief-answers-on-the-small-build.md).
+    local debug=; [ "$profile" = midp1 ] && debug=-g:none
+    "$JAVA_HOME/bin/javac" -nowarn $debug -source 1.3 -target 1.1 -bootclasspath "$api" \
         -d "$work/classes" src/muxway/*.java "profiles/$profile/muxway/"*.java
     # ProGuard preverifies for CLDC and drops what is unused.
     "$JAVA_HOME/bin/java" -jar lib/proguard.jar -injars "$work/classes" -outjars "$work/jar" \

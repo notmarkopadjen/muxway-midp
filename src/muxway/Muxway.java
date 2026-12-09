@@ -80,11 +80,13 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     // The colours of the pane rows as last listed, by name, for the trace; and the bars drawn so far.
     private StringBuffer hueNames;
     private Image[] bars;
-    // Whether each row's pane runs an AI CLI, as the list names one; MIDP 2.0 build only.
+    // Whether each row's pane runs an AI CLI, as the list names one.
     private Vector ais;
-    // Brief answers in Settings, there only while some host lists the flag; MIDP 2.0 build only.
+    // Brief answers in Settings, there only while some host lists the flag.
     private ChoiceGroup briefChoice;
     private boolean briefShown;
+    // The hosts of the last list whose flags name brief; the MIDP 1.0 build, which keeps no Hosts.
+    private Vector briefHosts;
     // The hosts, their flags and what each list row is; MIDP 2.0 build only.
     private Hosts hosts;
     // Messages and a pane's mail; MIDP 2.0 build only.
@@ -186,6 +188,9 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         if (Ui.BRIEF) {
             briefChoice = new ChoiceGroup("Answers", ChoiceGroup.MULTIPLE, new String[] {"Brief answers"}, null);
             ais = new Vector();
+            if (!Ui.HOSTS) {
+                briefHosts = new Vector();
+            }
         }
         if (Ui.PROJECTS) {
             dirs = new Vector();
@@ -876,8 +881,12 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         if (Ui.BRIEF) {
             // Offered only while a host of the last list takes the wish; before any list the default stands.
             boolean offer = false;
-            for (int h = 0; h < hosts.names.size(); h++) {
-                offer |= hosts.flag(h, "brief");
+            if (Ui.HOSTS) {
+                for (int h = 0; h < hosts.names.size(); h++) {
+                    offer |= hosts.flag(h, "brief");
+                }
+            } else {
+                offer = briefHosts.size() > 0;
             }
             if (offer != briefShown) {
                 // Before the Keys line, the form's last item.
@@ -1206,10 +1215,14 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
     /**
      * True when a text to the open pane carries the wish for a brief answer: the setting is on, the
      * pane runs an AI CLI as the list names one, and its host lists the flag (a hub that does not
-     * know the field refuses the whole request). MIDP 2.0 build only.
+     * know the field refuses the whole request).
      */
     private boolean brief() {
-        int h = hosts.names.indexOf(hostOf(view.address));
+        String host = hostOf(view.address);
+        if (!Ui.HOSTS) {
+            return !prefs.noBrief && view.ai && briefHosts.contains(host);
+        }
+        int h = hosts.names.indexOf(host);
         return !prefs.noBrief && view.ai && h >= 0 && hosts.flag(h, "brief");
     }
 
@@ -1320,14 +1333,22 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
         if (Ui.HOSTS) {
             fill(hostRows, labels, talk, shown);
             reselect(keep);
-        } else if (api.call("hosts", null, null) == 200) {
-            String[] lines = Text.split(api.body, '\n');
-            for (int i = 0; i < lines.length; i++) {
-                String[] f = Text.split(lines[i], '\t');
-                if (f.length >= 2 && f[1].equals("offline")) {
-                    String label = "- " + f[0] + " offline";
-                    panes.append(label, null);
-                    shown.append(label).append('\n');
+        } else {
+            if (Ui.BRIEF) {
+                briefHosts.removeAllElements();
+            }
+            if (api.call("hosts", null, null) == 200) {
+                String[] lines = Text.split(api.body, '\n');
+                for (int i = 0; i < lines.length; i++) {
+                    String[] f = Text.split(lines[i], '\t');
+                    if (Ui.BRIEF && f.length > 2 && Text.word(f[2], "brief")) {
+                        briefHosts.addElement(f[0]);
+                    }
+                    if (f.length >= 2 && f[1].equals("offline")) {
+                        String label = "- " + f[0] + " offline";
+                        panes.append(label, null);
+                        shown.append(label).append('\n');
+                    }
                 }
             }
         }
