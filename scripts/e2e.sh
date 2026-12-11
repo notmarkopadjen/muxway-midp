@@ -16,7 +16,7 @@ core=${MUXWAY_CORE:-../muxway}
 
 scripts/build.sh >/dev/null
 if [ ! -f lib/microemulator.jar ]; then
-    curl -sfL -o lib/microemulator.jar.tmp https://repo1.maven.org/maven2/org/microemu/microemulator/2.0.4/microemulator-2.0.4.jar
+    curl -sfL --retry 3 -o lib/microemulator.jar.tmp https://repo1.maven.org/maven2/org/microemu/microemulator/2.0.4/microemulator-2.0.4.jar
     mv lib/microemulator.jar.tmp lib/microemulator.jar
 fi
 echo "dbd5f3eb8365d3e839d6a203149e0e3776fc1a0585e16ac1fc23f76c9fcae1c6  lib/microemulator.jar" | sha256sum -c --quiet - \

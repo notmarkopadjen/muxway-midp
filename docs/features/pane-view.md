@@ -52,8 +52,8 @@ reads `* Claude`. Any other program is listed as before.
 On the MIDP 2.0 build two things follow the name, from the listing's
 last columns, where the row has the room the smallest screen has not:
 the **folder** the pane works in, its last segment after a slash
-(`cwd`, which the hub gives a writer of the pane under one of the host's
-preview roots, and nobody else), so two Claude panes on the same subject
+(`cwd`, which the hub gives a writer of the pane, wherever the directory
+lies since the core's #481, and nobody else), so two Claude panes on the same subject
 in two checkouts read apart, `* fixing the build /muxway (claude)` and
 `* fixing the build /muxway-midp (claude)`; and, for a named pane, the
 **status**, the title the alias replaced, after a middle dot (a dash on
@@ -562,8 +562,8 @@ program there already holds a shell. The harness name comes from the
 command the hub gives, or the spark Claude Code puts first in its title:
 a program that puts the spark there is listed as Claude, and nothing more
 follows from it. The folder is a path on the host:
-the hub gives it to a writer of the pane under a preview root the owner
-named and to nobody else, the phone shows its last segment as text and
+the hub gives it to a writer of the pane, inside the owner's preview
+roots or not, and to nobody else, the phone shows its last segment as text and
 never asks for the directory. The end-to-end suite has these cases
 (S09, S22, S23).
 
