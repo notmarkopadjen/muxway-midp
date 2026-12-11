@@ -2300,9 +2300,9 @@ def s37(run, name, profile):
 
 
 def project_panes(core):
-    """Four panes: the project, a pane outside every root (told no directory), another directory, the project again."""
+    """Four panes: the project, a pane in a directory no listing says, another directory, the project again."""
     (core.preview / "other").mkdir()
-    for i, where in enumerate(("/", core.preview / "other", core.preview / "project"), start=1):
+    for i, where in enumerate((core.unsaid, core.preview / "other", core.preview / "project"), start=1):
         core.tmux_cmd("split-window", "-t", f"work:0.{i - 1}", "-c", str(where), "bash --norc --noprofile")
         core.tmux_cmd("select-layout", "-t", "work:0", "tiled")
         core.tmux_cmd("select-pane", "-t", f"work:0.{i}", "-T", f"test-pane-{i + 1}")

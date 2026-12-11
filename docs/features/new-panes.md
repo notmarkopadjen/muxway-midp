@@ -201,7 +201,8 @@ under the second.
   hub checks again.
 - Where a pane starts and what it begins with are picks, never typed
   text: a directory is one the listing told this token (the hub tells
-  a writer only, under a preview root the owner named), checked on the
+  a writer only, and the host takes one only under a preview root the
+  owner named, refusing any other), checked on the
   phone against the shape the hub asks (absolute, no empty, `.` or
   `..` segment, no trailing slash, 1024 bytes) and sent as a JSON
   string; home is a boolean; a starter is one of six fixed words, and

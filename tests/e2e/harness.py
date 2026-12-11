@@ -82,6 +82,13 @@ class Core:
         self.url = f"http://127.0.0.1:{self.port}"
         self.tmux = f"mxw-midp-{os.getpid()}-{secrets.token_hex(3)}"
         self.procs = {}
+        # Without roots the panes start in a directory no listing says: the agent tells a pane's writers
+        # its directory wherever it lies (the core's #481), but never one whose name holds a control
+        # character, which no client could send back. tmux starts a pane where the client that asked for
+        # it stands, so tmux and the agents run there. A pane has a directory and a hue only where a test
+        # puts it in one of its own, and none stands in the checkout.
+        self.unsaid = self.dir / "unsaid\x01"
+        self.unsaid.mkdir()
 
     def cli(self, *args):
         out = subprocess.run([str(self.bin), *args], capture_output=True, text=True, timeout=30)
@@ -91,7 +98,7 @@ class Core:
 
     def spawn(self, name, *args, env=None):
         log = open(self.logs / f"{name}.log", "a")
-        self.procs[name] = subprocess.Popen([str(self.bin), *args], stdout=log, stderr=log, env=env)
+        self.procs[name] = subprocess.Popen([str(self.bin), *args], stdout=log, stderr=log, env=env, cwd=self.unsaid)
 
     def agent_env(self):
         """An agent's own HOME and PATH, the run's and nobody's: the agent offers home where it finds
@@ -113,7 +120,7 @@ class Core:
     def tmux_cmd(self, *args):
         # A pane split from here starts in this client's directory: the project under the root, when there is one.
         return subprocess.run(["tmux", "-L", self.tmux, *args], capture_output=True, text=True, timeout=10,
-                              cwd=self.preview / "project" if self.preview else None).stdout.strip()
+                              cwd=self.preview / "project" if self.preview else self.unsaid).stdout.strip()
 
     def start(self, expose="--write", inbox=False, preview=False, sessions=False, close=False, home=False, starters=()):
         """preview: the agent gets a preview root and the shell starts in a project folder under it;
@@ -134,7 +141,7 @@ class Core:
         self.sessions, self.closes = sessions, close
         self.hosts = []
         shell = "env -i PATH=/usr/bin:/bin TERM=xterm LANG=C.UTF-8 PS1='$ ' bash --norc --noprofile"
-        where = []
+        where = ["-c", str(self.unsaid)]
         if self.preview:
             (self.preview / "project").mkdir(parents=True)
             where = ["-c", str(self.preview / "project")]
@@ -174,9 +181,9 @@ class Core:
         code = self.cli("hub", "pair-code", "--dir", str(self.dir / "hub"), "--host", name)
         self.cli("agent", "pair", "--dir", str(self.dir / f"agent-{name}"), code)
         tmux = f"{self.tmux}-{name}"
-        subprocess.run(["tmux", "-L", tmux, "-f", "/dev/null", "new-session", "-d", "-s", "work", "-x", "80", "-y", "24",
-                        "env -i PATH=/usr/bin:/bin TERM=xterm PS1='$ ' bash --norc --noprofile"], check=True, timeout=10)
-        subprocess.run(["tmux", "-L", tmux, "select-pane", "-t", "work:0.0", "-T", f"{name}-pane"], check=True, timeout=10)
+        subprocess.run(["tmux", "-L", tmux, "-f", "/dev/null", "new-session", "-d", "-s", "work", "-x", "80", "-y", "24", "-c", str(self.unsaid),
+                        "env -i PATH=/usr/bin:/bin TERM=xterm PS1='$ ' bash --norc --noprofile"], check=True, timeout=10, cwd=self.unsaid)
+        subprocess.run(["tmux", "-L", tmux, "select-pane", "-t", "work:0.0", "-T", f"{name}-pane"], check=True, timeout=10, cwd=self.unsaid)
         self.spawn(f"agent-{name}", "agent", "run", "--dir", str(self.dir / f"agent-{name}"), "--tmux-name", tmux, env=self.agent_env())
         wait_for(f"{name} online", lambda: f"{name}\tonline" in self.cli("hub", "agents", "--dir", str(self.dir / "hub")))
         if expose:

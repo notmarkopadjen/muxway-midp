@@ -15,7 +15,7 @@ MAX_JAR=30720
 
 fetch() { # url file sha256
     if [ ! -f "lib/$2" ]; then
-        curl -sfL -o "lib/$2.tmp" "$1"
+        curl -sfL --retry 3 -o "lib/$2.tmp" "$1"
         mv "lib/$2.tmp" "lib/$2"
     fi
     echo "$3  lib/$2" | sha256sum -c --quiet - || { echo "checksum mismatch: lib/$2" >&2; rm -f "lib/$2"; exit 1; }
@@ -28,7 +28,7 @@ fetch $MAVEN/midpapi20/2.0.3/midpapi20-2.0.3.jar midp20.jar 62267c1c2127bb0447d9
 fetch $MAVEN/microemu-jsr-135/2.0.4/microemu-jsr-135-2.0.4.jar jsr135.jar 9de8726d16d559da98bd36b30e83c992ced946200e80d93a9f4c61f71ceda6af
 fetch $MAVEN/microemu-jsr-75/2.0.4/microemu-jsr-75-2.0.4.jar jsr75.jar d4372cf344ee03f0261ae58bd3d2becb4aed98272bca7c6bb98749efd11b4601
 if [ ! -f lib/proguard.jar ]; then
-    curl -sfL -o build/proguard.zip "$PROGUARD_ZIP"
+    curl -sfL --retry 3 -o build/proguard.zip "$PROGUARD_ZIP"
     unzip -q -j -o build/proguard.zip proguard-7.4.2/lib/proguard.jar -d lib
 fi
 echo "cf7231e5501da015d400b55e6a3bea42548509840865b62f3baec1dad1a3d8bb  lib/proguard.jar" | sha256sum -c --quiet - \
