@@ -106,4 +106,13 @@ Deviations: none.
 
 ## Test run
 
-The full run follows this commit and is linked here.
+[Run 20261223-125020-4ebb98b](https://github.com/notmarkopadjen/muxway-midp/issues/99): **passed**, 363 tests, 0 failed,
+2 passed on retry (S05 and S42 on the wide-screen profile), at
+`4ebb98b`, the commit with the change. Local run; the logs and the
+screenshots are in its run directory on the machine that ran it.
+
+A full run before it, with three workers while the machine was busy
+with other suites, was red by one test: F27 picked another menu entry
+than the inbox, twice (16 more passed on retry, the same kind of
+slip). F27 passed when run alone on the same build, and in the run
+above. None of them reads the list's order.
