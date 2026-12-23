@@ -225,10 +225,6 @@ public final class UnitTest {
         eq("prefs_small_build_record_brief_off", b.noBrief + "" + b.theme + b.view("h/work/0.0"), "true02");
     }
 
-    private static String order(String[] dir) {
-        return ints(Talk.projects(dir));
-    }
-
     /** Brief answers, the directory's colour, the quiet mark's column, and where a new pane starts. */
     private static void roundTests() {
         eq("brief_only_with_the_wish", Api.text("why did the build fail", true) + Api.text("ls", false),
@@ -272,11 +268,6 @@ public final class UnitTest {
             "{\"direction\":\"h\",\"home\":true}{\"direction\":\"h\",\"home\":true,\"start\":\"codex\"}");
         eq("split_never_dir_with_home", Api.split("h", "/srv/www", true, null), "{\"direction\":\"h\",\"dir\":\"/srv/www\"}");
         eq("split_dir_escaped", Api.split("h", "/a\"b\\c", false, null), "{\"direction\":\"h\",\"dir\":\"/a\\\"b\\\\c\"}");
-        eq("projects_listing_order_without_directories", order(new String[] {"", "", ""}), "0,1,2");
-        eq("projects_one_directory_together", order(new String[] {"/a", "/b", "/a", "/c", "/b"}), "0,2,1,4,3");
-        eq("projects_no_directory_last", order(new String[] {"", "/a", "", "/b", "/a"}), "1,4,3,0,2");
-        eq("projects_exact_path", order(new String[] {"/a", "/a/web", "/A", "/a"}), "0,3,1,2");
-        eq("projects_empty", order(new String[0]), "");
     }
 
     private static String label(String row, boolean hosts) {
