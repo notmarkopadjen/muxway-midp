@@ -1392,13 +1392,11 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             all.addElement(ids);
         }
         boolean coloured = false;
-        Object[] dirWas = null, hueWas = null;
+        Object[] hueWas = null;
         if (Ui.PROJECTS) {
             all.addElement(dirs);
             all.addElement(hues);
-            dirWas = new Object[n];
             hueWas = new Object[n];
-            dirs.copyInto(dirWas);
             hues.copyInto(hueWas);
             for (int i = 0; i < n; i++) {
                 coloured |= ((Integer) hueWas[i]).intValue() >= 0;
@@ -1433,20 +1431,8 @@ public final class Muxway extends MIDlet implements CommandListener, Runnable {
             sessions |= hosts.flag(h, "sessions");
             shown.append(line).append('\n');
             hosts.rows.addElement(new Integer(-1 - h));
-            if (Ui.PROJECTS) {
-                // By project first: a directory's panes together, the panes without one last.
-                String[] dir = new String[m];
-                for (int p = 0; p < m; p++) {
-                    dir[p] = (String) dirWas[member[p]];
-                }
-                int[] by = Talk.projects(dir);
-                int[] moved = new int[m];
-                for (int p = 0; p < m; p++) {
-                    moved[p] = member[by[p]];
-                }
-                member = moved;
-            }
-            // Then a talk group's rows together behind its first: the frame needs them adjacent.
+            // The listing's order, never by directory: a row says its own. Only a talk group's rows
+            // are moved, together behind its first: the frame needs them adjacent.
             int[] sub = new int[m];
             for (int p = 0; p < m; p++) {
                 sub[p] = group[member[p]];

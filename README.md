@@ -80,11 +80,12 @@ little, and does it on purpose:
   a box or a confirm list; `+ pane` asks where the pane starts (here,
   another of the host's directories, home) and which installed AI CLI
   it begins with. See [new panes](docs/features/new-panes.md).
-- **Projects** (MIDP 2.0 build): inside a host the list keeps the panes
-  of one directory together, and a pane carries its directory's colour,
+- **Directories** (MIDP 2.0 build): the list is not grouped by
+  directory; inside a host the rows stand in the listing's order, each
+  saying its folder after its name and carrying its directory's colour,
   the owner's pin included, as a bar on its row and in the overlay; an
   AI CLI whose turn ended keeps a quiet `.` on its row. See
-  [the pane view](docs/features/pane-view.md#by-project-and-the-directorys-colour).
+  [the pane view](docs/features/pane-view.md#the-directory-on-the-row-and-its-colour).
 - **Brief answers** (both builds): a text sent to a pane that runs
   an AI CLI asks for a short answer, by a setting that is on by
   default. See [brief answers](docs/features/brief-answers.md).

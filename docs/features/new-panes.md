@@ -51,7 +51,7 @@ the host's agent found installed):
      not be the row under the cursor).
    - the host's **other directories**, at most seven, each once, in the
      list's order, each behind the bar of its colour (see [the
-     list](pane-view.md#by-project-and-the-directorys-colour)), a long
+     list](pane-view.md#the-directory-on-the-row-and-its-colour)), a long
      path cut to its end after two dots. They are the directories the
      list holds for that host's panes, which the hub tells a writer
      and nobody else; the phone has no directory listing and no box to

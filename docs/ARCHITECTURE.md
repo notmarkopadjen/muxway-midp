@@ -29,7 +29,7 @@ HTTPS. See [the relay page](features/relay.md).
 | `src/muxway/Api.java` | the protocol calls, limits, error messages |
 | `src/muxway/Prefs.java` | settings, and each pane's view, in the record store |
 | `src/muxway/Text.java` | string helpers CLDC 1.0 lacks, filters for screen and input |
-| `src/muxway/Inbox.java`, `Talk.java`, `Mail.java`, `Hosts.java`, `Commands.java`, `Theme.java` | MIDP 2.0 only: the inbox, talk groups and the order by project, messages and mail, the hosts and their flags, the command lists and the starters, the canvas colours and the directories' hues; ProGuard drops them from the 1.0 JAR |
+| `src/muxway/Inbox.java`, `Talk.java`, `Mail.java`, `Hosts.java`, `Commands.java`, `Theme.java` | MIDP 2.0 only: the inbox, talk groups, messages and mail, the hosts and their flags, the command lists and the starters, the canvas colours and the directories' hues; ProGuard drops them from the 1.0 JAR |
 | `src/muxway/Trace.java` | test-only record of what reaches the screen |
 | `profiles/midp1`, `profiles/midp2` | the few lines that differ per build, and `Files`: the camera and gallery screens on 2.0, nothing on 1.0 |
 | `tools/draw.py` | draws the icon and the wait bar's frames |
@@ -83,8 +83,9 @@ stateDiagram-v2
   `z` `v`, `zz` for a pane parked for [later](features/later.md), `zz !`
   with what waits under it on the 2.0 build, which also shows `.` for
   an AI CLI whose turn ended); on the 2.0 build a host's rows stand
-  by project, each behind a bar in its directory's colour (see [the
-  pane view](features/pane-view.md#by-project-and-the-directorys-colour));
+  in the listing's order, never grouped by directory, each behind a bar
+  in its directory's colour (see [the
+  pane view](features/pane-view.md#the-directory-on-the-row-and-its-colour));
   on the 1.0 build offline
   hosts follow with `-`, on the 2.0 build a line per host with its state
   heads its rows and offers `+ session` where the host allows it, and

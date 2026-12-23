@@ -90,18 +90,25 @@ A group's rows are kept together within their host: a group across two
 hosts is framed under each, a row whose partners are all on another
 host wearing `[` alone.
 
-### By project, and the directory's colour
+### The directory: on the row, and its colour
 
-On the MIDP 2.0 build the rows of a host are **organised by project**,
-as on every client (the core's
+The list is **not grouped by directory: every row says its own**, as
+on every client (the core's
 [guideline](https://github.com/notmarkopadjen/muxway/blob/main/docs/ui-guideline.md),
-§1.3 and §1.5): the panes of one directory stand together, in the
-listing's order, each directory's panes pulled up behind its first, and
-the panes without a directory come last. The directory is the exact
-path of the listing's `cwd` column, so two subdirectories of one
-repository are two projects, and the grouping never crosses a host.
-There is no heading: a screen of a dozen rows has none to spare, and
-the host's line stays the only one.
+§1.3 and §1.5; decided by the owner on 2026-12-22, taking back the
+order by project this client had since 2026-12-05). Inside a host the
+rows stand in the order the listing gives, which is the host's own:
+session, window, pane. No row is moved for its directory, there is no
+heading for one, and a pane without a directory stays where the
+listing has it. The host's line is the only heading.
+
+On the MIDP 2.0 build a row says its directory twice. The **folder**
+after the name (`review /muxway · fixing the build`, see above) is the
+last segment of the listing's `cwd` column: on a screen this size that
+is the row saying its directory, and there is no column for a path.
+And the row carries the directory's mark, a bar in its colour: two
+rows of one directory show the same folder behind the same colour,
+which is what ties them together wherever they stand.
 
 A pane **carries its directory's colour**, which the hub names in the
 listing's last column, `colour`: one of the twelve names of the
@@ -117,35 +124,34 @@ as the phone's font, before the row; a row without a colour has an
 empty one while any row has a colour, so the names stay in a column.
 The phone's own ground picks the set, the dark themes' hues on a dark
 list and paper's on a light one. The colour is never the only sign:
-the folder is in the row. In the pane view's overlay the same bar
+the folder is in the row. A pane without a directory has neither
+folder nor bar. In the pane view's overlay the same bar
 leads the top row, on the theme's ground and in the theme's set.
 
 ```
 = alice-laptop online
 ▌* Claude /muxway · fixing the build
-▌* review /muxway · Claude
-▌* work/0.3 /app (bash)          (another hue)
- * work/0.1 (bash)               (no directory: last, no bar)
+ * work/0.1 (bash)               (no directory: in its place, no bar)
+▌* work/0.2 /app (bash)          (another hue)
+▌* review /muxway · Claude       (the first row's hue)
 ```
 
 ```mermaid
 flowchart LR
-    L["a host's rows, listing order"] --> D["one directory's rows together,<br/>behind the directory's first row"]
-    D --> N["rows without a directory last"]
-    N --> T["a talk group's rows together,<br/>behind its first row, edge column"]
-    T --> S["the row: hue bar, edge, write mark, kind mark, name"]
+    L["a host's rows, listing order"] --> T["a talk group's rows together,<br/>behind its first row, edge column"]
+    T --> S["the row: hue bar, edge, write mark, kind mark, name, folder"]
 ```
 
-A talk group is applied after the projects, because its frame needs
-its rows adjacent: where the two disagree the talk group keeps its
-rows together for the ten minutes it lasts, and the colour ties a row
-it pulled away back to its project.
+A talk group is the one thing that still moves a row: its frame needs
+its rows adjacent, so it keeps them together behind its first for the
+ten minutes it lasts, and the list is back in the listing's order when
+the group ends.
 
 A row counts as having a directory only when the hub wrote the colour
 column with it: a hub before 2026-12-05 ends the row at the pane's id,
-and the list is then as it was, in the hub's order and without bars. A
+and the list is then without bars. A
 read-only token is told no directory and no colour, and sees neither
-group nor bar. The 1.0 build has neither (`Ui.PROJECTS` is false): the
+folder nor bar. The 1.0 build has neither (`Ui.PROJECTS` is false): the
 guideline gives it the entry's letter, `a` to `l`, where the bytes
 allow, and with 17 bytes left under the cap the twelve names do not
 fit.
@@ -448,7 +454,7 @@ stateDiagram-v2
 
 `#` draws two inverted rows over the pane: the top one, on the MIDP 2.0
 build, led by a bar in the colour of the pane's directory where it has
-one (see [by project](#by-project-and-the-directorys-colour)), with
+one (see [the directory](#the-directory-on-the-row-and-its-colour)), with
 `>` for a writable pane, then on the MIDP 2.0 build what the pane waits for as the
 list marked it (`?` `!` `z` `v`, `zz` for a pane parked for
 [later](later.md), `zz !` with what waits under it), and the pane's
@@ -575,7 +581,7 @@ digits, and it marks a row only where the hub's command column names
 an AI CLI and its kind column is empty; the mark calls for nothing and
 changes no request. A relay that forges either can paint a bar or a
 dot on a row and no more (S37). A path is text here and is never
-interpreted: the rows are ordered by comparing the column as it came,
+interpreted: no row is moved by it, only its last segment is shown,
 and the trace of a test build names colours, never a path beyond the
 folder the row shows. A read-only token is told no directory and no
 colour by the hub, so its list is in the hub's order and bare (S38).

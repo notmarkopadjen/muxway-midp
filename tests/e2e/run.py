@@ -2300,7 +2300,7 @@ def s37(run, name, profile):
 
 
 def project_panes(core):
-    """Four panes: the project, a pane in a directory no listing says, another directory, the project again."""
+    """Four panes: a directory, a pane in a directory no listing says, another directory, the first directory again."""
     (core.preview / "other").mkdir()
     for i, where in enumerate((core.unsaid, core.preview / "other", core.preview / "project"), start=1):
         core.tmux_cmd("split-window", "-t", f"work:0.{i - 1}", "-c", str(where), "bash --norc --noprofile")
@@ -2312,7 +2312,7 @@ def project_panes(core):
 LISTED = ["test-pane (bash)", "test-pane-2 (bash)", "test-pane-3 (bash)", "test-pane-4 (bash)"]
 
 
-@test("S38", "A reader's list is unchanged: told no directory, it sees no group and no colour", "e2e-security")
+@test("S38", "A reader's list is unchanged: told no directory, it sees no folder and no colour", "e2e-security")
 def s38(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile, write=None, preview=True, before=project_panes)
     phone.expect(r"^Panes: .*test-pane-4", "pane list")
@@ -2437,7 +2437,7 @@ def f54(run, name, profile):
     phone.shot("kept")
 
 
-@test("F55", "The list by project: a directory's panes together inside their host, a pane without a directory last and unmarked; the hub's colour named, a pin followed, in the overlay too",
+@test("F55", "The list is not grouped by directory: a host's rows in the listing's order, each saying its folder behind its directory's colour, a pane without one unmarked in its place; the hub's colour named, a pin followed, in the overlay too",
       "e2e-ui")
 def f55(run, name, profile):
     core, relay, phone, tok = setup(run, name, profile, preview=True, before=project_panes)
@@ -2452,11 +2452,12 @@ def f55(run, name, profile):
         check(not any(l.startswith("Hues:") for l in phone.trace()), "the small build traced colours")
         phone.shot("listing-order")
         return
-    want = ["* test-pane /project (bash)", "* test-pane-4 /project (bash)", "* test-pane-3 /other (bash)", "* test-pane-2 (bash)"]
+    # The listing's order: the directory's two panes are not brought together, the pane without one is not last.
+    want = ["* test-pane /project (bash)", "* test-pane-2 (bash)", "* test-pane-3 /other (bash)", "* test-pane-4 /project (bash)"]
     check(panes_shown(phone) == want, f"rows: {panes_shown(phone)!r}")
     hues = [l for l in phone.trace() if l.startswith("Hues:")][-1]
-    check(hues == f"Hues: {told['0'][1]} {told['0'][1]} {told['2'][1]} -", f"colours: {hues!r}, the hub's {told}")
-    phone.shot("projects")
+    check(hues == f"Hues: {told['0'][1]} - {told['2'][1]} {told['0'][1]}", f"colours: {hues!r}, the hub's {told}")
+    phone.shot("listing-order")
     # The owner pins the project's colour from another client, and takes the other directory's away.
     pin = "mint" if told["0"][1] != "mint" else "pink"
     status, data = core.put(tok, "/v1/colours", {"colours": {told["0"][0]: pin, told["2"][0]: "none"}, "rev": 0})
@@ -2467,12 +2468,13 @@ def f55(run, name, profile):
     phone.expect(r"^Panes: .*test-pane-4", "the list again", after=n)
     check(panes_shown(phone) == want, f"rows after the pin: {panes_shown(phone)!r}")
     hues = [l for l in phone.trace()[n:] if l.startswith("Hues:")][-1]
-    check(hues == f"Hues: {pin} {pin} - -", f"colours after the pin: {hues!r}")
+    check(hues == f"Hues: {pin} - - {pin}", f"colours after the pin: {hues!r}")
     phone.shot("pinned")
-    # The second row is the project's other pane, the listing's fourth: the row opens the pane it names.
-    phone.key("Down")
+    # The fourth row is the directory's other pane, the listing's fourth: it carries the pin as the first does.
+    for _ in range(3):
+        phone.key("Down")
     phone.click("select")
-    phone.expect(r"^View " + HOST + r"/work/0\.3 writable", "the project's second pane")
+    phone.expect(r"^View " + HOST + r"/work/0\.3 writable", "the directory's second pane")
     phone.expect(r"^work/0\.3: ", "its rows")
     phone.click("pound")
     phone.expect(r"^Info on: > test-pane-4 /project \(bash\) hue " + pin + "$", "the overlay names the colour")
